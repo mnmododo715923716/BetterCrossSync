@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! For **security problems**, please don't use this form: see [SECURITY.md](https://github.com/Sanket-Baviskar/CrossSync/blob/main/SECURITY.md).
+        For **security problems**, please read the [security policy](https://github.com/mnmododo715923716/BetterCrossSync/blob/main/SECURITY.md) before sharing details.
   - type: textarea
     id: what
     attributes:
@@ -26,6 +26,7 @@ body:
         - Files: PC → phone (right-click menu / Send File)
         - Files: phone → PC / phone (Share)
         - Pairing / connecting
+        - Self-hosted Docker relay
         - App crashes or freezes
         - Other
     validations:

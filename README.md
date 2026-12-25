@@ -1,203 +1,110 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="CrossSync icon"></p>
+<p align="center"><img src="docs/icon.png" width="96" alt="CrossSync icon"></p>
+<h1 align="center">BetterCrossSync</h1>
 
-<h1 align="center">CrossSync</h1>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
-**Clipboard and file sync between Windows and Android over your local Wi-Fi.** No cloud, no account, no internet needed.
+Copy a screenshot on Windows and paste it on Android. Share a file from your phone with a specific PC, or send it to another phone while your PC is off.
 
-Copy on your phone and paste on your PC, or the other way round. Send files from Explorer's right-click menu or Android's share sheet. Connect several phones to the same PC, and a copy on one phone reaches the PC and every other phone.
+BetterCrossSync is a fork of [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Baviskar/CrossSync). It keeps the original LAN pairing flow and adds a **self-hosted Docker relay** for devices on different networks.
 
-| | |
-|---|---|
-| **Windows app** | WPF · .NET 9 · CommunityToolkit.Mvvm |
-| **Android app** | Kotlin · Jetpack Compose · Hilt · Room · WorkManager · Android 8.0+ |
-| **Transport** | TLS over TCP on the LAN, with a pairing code and certificate pinning |
+| | Direct LAN | Self-hosted relay |
+|---|---|---|
+| Always-on host | Windows app | Linux Docker host on AMD64 or ARM64 |
+| Connect | Scan for a PC or enter its IP | Enter the relay hostname and TCP port |
+| First login | Verify the PC fingerprint and enter its six-digit code | Verify the relay fingerprint and enter the key from `.env` |
+| Phone to phone | Through the Windows PC | Through the relay, even with the PC off |
 
----
+Both modes sync text and images. **Clipboard updates go to every other connected device.** Files go to the recipients you select. Each receiver checks the file's SHA-256 digest.
 
-## Features
+## Start a relay
 
-### Clipboard
-- **Two-way text sync** between the PC and every connected phone, up to 16 MB per copy.
-- **Image sync.** Screenshots (Win+Shift+S) and copied images reach the phone ready to paste, and images copied on the phone reach the PC. PNG, JPEG, GIF and BMP are kept as they are; other formats are converted to PNG.
-- **Works in the background on Android 10+**, including ChatGPT, Gemini, browsers, text selection, WhatsApp and the system clipboard pop-up. See [How background copy works on Android](#how-background-copy-works-on-android).
-- **No echo loops.** A copy received from another device is never sent back.
-- **Clipboard history** on the phone, with thumbnails for images.
+Use Docker with Linux containers, Docker Compose with support for `--wait` and environment-backed secrets, and Python 3.9+. Build both clients from [this fork](#build-the-clients) for relay login. The original CrossSync clients only support LAN pairing.
 
-### Files
-- **Windows:** right-click any file → **CrossSync** → choose a phone, or "All connected phones".
-- **Android:** use **Share → CrossSync** in any app, then choose the PC and/or other phones.
-- **Phone to phone**, relayed through the PC.
-- **Checked on arrival.** Every file is verified with SHA-256, transfers can be cancelled from either side, and empty files and duplicate names are handled.
-- **Where files land:** `Downloads\CrossSync` on the PC, `Download/CrossSync` on the phone. Tap the "Transfer complete" notification, or the file in the Transfers list, to open it.
-
-### Devices and connection
-- **Several phones per PC**, each paired separately and removable at any time.
-- **Auto-discovery** of PCs on the network, or enter the PC's IP address.
-- **Reconnects on its own** (with backoff), restarts after the phone reboots, and has a Quick Settings tile.
-- **Windows:** system tray icon, single instance, optional start with Windows.
-
----
-
-## Download
-
-Get **`CrossSync.exe`** (Windows, self-contained, no .NET install needed) and **`CrossSync.apk`** (Android) from the [**Releases**](../../releases) page.
-
-GitHub Actions builds every release from the tagged source ([workflow](.github/workflows/release.yml)). Each release also includes `SHA256SUMS.txt` and a signed build-provenance attestation, so you can check that a download is unmodified and was built from this repo:
-
-```bash
-gh attestation verify CrossSync.exe --repo Sanket-Baviskar/CrossSync
+```sh
+git clone https://github.com/mnmododo715923716/BetterCrossSync.git
+cd BetterCrossSync/server
+python3 deploy.py
 ```
 
-> The exe is not code-signed yet, so Windows SmartScreen will warn you the first time (**More info → Run anyway**). The APK is a signed release build.
+On Windows, use `python deploy.py`. The script creates `server/.env` if missing, builds the image from source, starts the relay, and prints its **certificate fingerprint**. The **login key** stays in `.env`. Keep these two 64-character values separate.
 
----
+| Setting in `server/.env` | What to use |
+|---|---|
+| `CROSSSYNC_LOGIN_KEY` | The generated secret, or 32 random bytes encoded as 64 hex digits. Enter only the value after `=` on clients. |
+| `CROSSSYNC_BIND` | Defaults to `0.0.0.0`. To limit access, bind to a LAN or VPN address and restrict inbound traffic. |
+| `CROSSSYNC_PORT` | Defaults to TCP `45678`. If the Windows LAN app already uses this port on the same host, choose `45679` and update both clients. |
 
-## Setup
+To set the address or port before first launch, run `python3 init_env.py`, edit `.env`, then run `python3 deploy.py`. Use a reachable hostname or IP without a URL scheme. The relay speaks TLS over TCP and has no web login page.
 
-The PC and the phone must be on **the same Wi-Fi network**.
+## Connect your devices
 
-### 1. Windows
-1. Put `CrossSync.exe` in a folder it can stay in, for example `C:\CrossSync`. The right-click menu and the startup entry remember this path.
-2. Run it.
-   - SmartScreen warns about an unknown app: click **More info → Run anyway**.
-   - The firewall asks for access: allow it on **Private** networks.
-3. The bottom bar shows the PC's **IP address** and a **6-digit pairing code**. Closing the window keeps CrossSync running in the tray.
+Get the full SHA-256 fingerprint from a trusted server terminal. Run this in `server/` to display it again.
 
-### 2. Android
-1. Install `CrossSync.apk`. Allow installing from unknown sources if asked.
-2. Open CrossSync and allow notifications.
-3. Tap **Scan** and pick your PC, or enter its IP address in **Settings**.
-4. Enter the pairing code shown on the PC. The dashboard then shows **Connected · Encrypted**.
+```sh
+docker compose exec -T relay /relay fingerprint
+```
 
-### 3. Background clipboard sync on Android (important)
-Android 10+ only lets an app read the clipboard in the background through an accessibility service:
+**Windows** — Open **Relay**, enter the host, port, full fingerprint and login key, then select **Sign in to relay**. Windows stops listening for LAN connections when you switch modes.
 
-1. **Settings → Apps → CrossSync → ⋮ → Allow restricted settings.** Android 13+ requires this for apps installed outside the Play Store.
-2. **Settings → Accessibility → Installed apps → CrossSync 24/7 Clipboard Sync → On.**
-3. Recommended: **Apps → CrossSync → Battery → Unrestricted**.
-4. **Xiaomi / Redmi / POCO:** under **Other permissions**, allow *Display pop-up windows while running in the background*, and turn on **Autostart**.
-   **Vivo / Oppo / Realme:** allow *Pop-up windows* or *Open new windows in background*, and *Auto launch*.
-   If the phone blocks a copy, the dashboard shows a warning with a button to the right settings page.
+**Android** — The key field appears on the dashboard after the phone reaches the server.
 
----
+1. In **Settings**, enter **Hostname or IP** and **Port**. Tap the checkmark beside each changed field.
+2. Return to **Dashboard** and tap **Start Sync** if needed. Open **Sign in or pair → Relay key**.
+3. Compare the full fingerprint with your server terminal. If it matches, check **The fingerprint matches**, enter `CROSSSYNC_LOGIN_KEY` and tap **Sign in**.
 
-## How background copy works on Android
+Test with a short, non-sensitive message. Send files through Windows Explorer's **CrossSync** menu or Android's share sheet. The relay keeps no offline queue. Check the receiving device for important files.
 
-From Android 10, an app that isn't in the foreground gets `null` when it reads the clipboard. CrossSync works around this in two steps:
+### Use LAN pairing instead
 
-1. **It detects that a copy happened.** `ClipboardAccessibilityService` watches for any of these signals:
-   - a tap on a view labelled *Copy*;
-   - a toast or notification saying *Copied* (One UI shows one for every copy);
-   - Android 13+'s system clipboard preview (`com.android.systemui:id/clipboard_ui`), which stock Android, Pixel, Motorola, Nothing and others show.
+Run the Windows app on the same network as your phone. If already signed in to a relay, select **Forget token and use LAN**. On Android, scan for the PC, select **PC code**, compare the displayed fingerprint with the PC, and enter the six-digit pairing code. Docker is optional in this mode.
 
-   Both words are also matched in the phone's own language.
-2. **It reads the clipboard with focus.** `TransparentClipboardActivity` opens invisibly in its own task for a fraction of a second, reads the clipboard while it has focus, and closes. The app you were using stays in front.
+### Android background sync
 
-Tested on: Samsung One UI (Android 13 and 17), Motorola (Android 16), and stock Android 12 (emulator). On Android 8–9 background clipboard reads are still allowed, so no workaround is needed.
-
-**Known limitation:** on Android 10–12, an app that copies without showing a *Copy* button or a *Copied* message gives no signal, so that copy is missed.
-
----
+On Android 10 and later, automatic background copy detection uses the app's optional accessibility service. It watches copy actions and clipboard notifications and briefly brings a transparent activity into focus to read the clipboard. Enable it only if you want that behavior. Some apps and battery restrictions can prevent detection. You can still use manual sharing.
 
 ## Security model
 
-- **Encrypted.** All traffic is TLS. The PC's certificate is created on first run and stays on that PC.
-- **Pinned.** The phone pins the PC by its certificate fingerprint, and both apps show the fingerprint so you can compare them.
-- **Paired.** A phone connects only after entering a 6-digit, single-use pairing code. After that it uses a per-device token, of which the PC stores only a SHA-256 hash.
-- **Guarded against floods.** Repeated failed handshakes from one IP are throttled. Every message type has a size limit, and received file names are sanitised.
-- **Local only.** Nothing leaves your LAN. There is no server, telemetry or account.
+- **Trust the relay operator.** TLS 1.2 or 1.3 protects each connection. The relay decrypts content in memory to forward it, so this is not end-to-end encryption. The server stores its TLS identity in the `identity` volume and does not save files or clipboard history. Clients may keep local history.
+- **One relay is one trust group.** Up to 12 devices can connect. Anyone with the shared key can join. Pause automatic sync before copying sensitive data. The clients skip standalone 64-digit hex strings and login-key settings, but cannot recognize every secret.
+- **Credentials stay scoped to a device.** The client uses HMAC-SHA256 with the key, certificate fingerprint and device UUID to derive a reusable login token. Windows protects it with DPAPI and Android uses Keystore-backed encryption. Keep `.env`, signing keys and the identity volume private.
 
-Release APKs are signed and shrunk/obfuscated with R8. Still to do: Authenticode signing for the Windows exe.
+If a device is lost, rotate the key in `server/` and sign in again on every device. Keep the identity volume to preserve the fingerprint.
 
----
+```sh
+python3 init_env.py --rotate
+docker compose up -d --force-recreate --wait
+```
 
-## Building from source
+## Build the clients
 
-### Windows app
-Requires the [.NET 9 SDK](https://dotnet.microsoft.com/download) on Windows.
+Run each example from the repository root. The installed apps retain their CrossSync names.
+
+**Windows x64** · .NET 9 SDK on Windows. The self-contained executable is `publish/windows/CrossSync.exe`.
 
 ```powershell
-cd windows
-dotnet build -c Release
-# Self-contained single-file exe:
-dotnet publish src/ClipWindows/ClipWindows.csproj -c Release -r win-x64 --self-contained `
-  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish windows/src/ClipWindows/ClipWindows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/windows
 ```
 
-The exe is created as `CrossSync.exe` in `windows/src/ClipWindows/bin/Release/net9.0-windows/win-x64/publish/`.
+**Android 8.0+** · JDK 17 and Android SDK 35. On Windows, use `gradlew.bat` in place of `./gradlew`.
 
-### Android app
-Requires JDK 17 and the Android SDK (compileSdk 35). Android Studio provides both.
-
-```bash
+```sh
 cd android
-./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
+Install `android/app/build/outputs/apk/debug/app-debug.apk` for testing. For a separate **CrossSync Relay** installation, run `./gradlew :app:assembleRelay` in `android/` and sign `app/build/outputs/apk/relay/app-relay-unsigned.apk` with your own Android signing key. Keep the same key for updates to `com.crosssync.app.relay`.
 
-**Signed release build** (shrunk and obfuscated with R8):
+## Troubleshooting
 
-1. Create a keystore once, keeping it outside the repo. The `keytool` command is in [`android/keystore.properties.example`](android/keystore.properties.example).
-2. Copy `keystore.properties.example` to `android/keystore.properties` and fill in the path and passwords. Git ignores this file.
-3. Build it:
-   ```bash
-   ./gradlew assembleRelease
-   ```
-   The APK is created at `android/app/build/outputs/apk/release/app-release.apk`.
+| Symptom | Check |
+|---|---|
+| No relay login dialog | Verify the client came from this fork, the server is reachable, and sync is running. A cached token can sign you in automatically. |
+| Container won't start | In `server/`, run `docker compose ps -a` and `docker compose logs --tail 100 relay`. If no container exists, run `docker compose up --build` in the foreground to see configuration or port errors. |
+| Fingerprint changed | Stop and verify the server and identity volume. Deleting the volume with `docker compose down -v` creates a new identity on next launch. |
+| File did not arrive | Make sure all selected recipients are online and free to receive a file. Retry interrupted transfers. |
 
-Without `keystore.properties`, the release APK is built unsigned. Back up the keystore and its password: every future update must be signed with the same key.
+See the [wire protocol](docs/PROTOCOL.md#self-hosted-relay), [relay tests](server/tests/docker_smoke.py) and [security policy](SECURITY.md).
 
----
+## Credits and license
 
-## Project structure
-
-```
-CrossSync/
-├── windows/                     # PC app (hub)
-│   └── src/ClipWindows/
-│       ├── Network/             # TLS server, multi-phone hub, discovery, certificate
-│       ├── Protocol/            # Frame header, message types, limits
-│       ├── Services/            # Clipboard monitor, settings, Explorer context menu
-│       ├── ViewModels/          # MainViewModel (MVVM)
-│       └── Views/               # Main window, device picker
-├── android/                     # Phone app
-│   └── app/src/main/java/com/crosssync/app/
-│       ├── service/             # Connection service, accessibility service, boot receiver
-│       ├── protocol/            # Frame header, message types, TLS
-│       ├── ui/                  # Compose screens, share target, clipboard trampoline
-│       ├── data/                # Room DB, repositories, settings
-│       └── utils/               # Clipboard, downloads, notifications, file opener
-├── docs/
-│   └── PROTOCOL.md              # Wire protocol specification
-├── tools/                       # Icon generators (Windows .ico, Android adaptive icon)
-└── .github/
-    ├── workflows/build.yml      # Builds both apps on every push and pull request
-    └── workflows/release.yml    # Builds and publishes releases on version tags
-```
-
-The wire format, handshake and pairing are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
-
----
-
-## Roadmap
-
-- [x] Release signing (APK)
-- [ ] Code signing (exe)
-- [ ] Send whole folders from the Explorer menu
-- [ ] Windows 11 modern context menu (needs MSIX packaging)
-- [ ] Show which phone a relayed clip or file came from
-- [ ] Keep the PC's clipboard history after a restart
-
-## Feedback and security
-
-- **Bugs and ideas:** [open an issue](../../issues/new/choose). For bugs, please include your phone model, Android version and Windows version.
-- **Security problems:** please report them privately, as described in [SECURITY.md](SECURITY.md).
-
-## License
-
-Copyright © 2026 Sanket Baviskar
-
-CrossSync is free software. You can redistribute it and/or modify it under the terms of the
-[GNU General Public License v3.0](LICENSE) or (at your option) any later version.
-It is distributed WITHOUT ANY WARRANTY; see the license for details.
+Forked from [CrossSync](https://github.com/Sanket-Baviskar/CrossSync) by Sanket Baviskar. Original work © 2026 Sanket Baviskar. BetterCrossSync is distributed under [GPL-3.0-or-later](LICENSE).

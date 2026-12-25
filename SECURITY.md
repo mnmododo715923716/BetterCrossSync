@@ -1,34 +1,15 @@
-# Security policy
+# BetterCrossSync security policy
 
-CrossSync handles your clipboard and files and runs an accessibility service on Android, so security reports are taken seriously.
+BetterCrossSync is an independent fork of [CrossSync](https://github.com/Sanket-Baviskar/CrossSync). See the [security model](README.md#security-model) and [relay protocol](docs/PROTOCOL.md#self-hosted-relay) for how credentials and content are handled.
 
 ## Reporting a vulnerability
 
-**Please don't open a public issue for security problems.** Report them privately through GitHub instead:
+Keep technical details private. If **Security → Report a vulnerability** is available on this fork, use it for issues in the relay, the modified clients, or their deployment scripts. If no private channel is available, ask the maintainer for a private contact before sharing sensitive details. For problems reproduced in the original project, follow [the upstream reporting policy](https://github.com/Sanket-Baviskar/CrossSync/blob/main/SECURITY.md).
 
-1. Go to the repository's **Security** tab.
-2. Click **Report a vulnerability**.
+Include the affected commit, operating systems, connection mode, expected behavior, and a minimal reproduction using dummy data. Remove login keys, device tokens, private keys, addresses, clipboard content and personal files from logs and screenshots.
 
-Include:
-- what an attacker can do, and the conditions they need (for example: on the same Wi-Fi network, unpaired);
-- steps to reproduce, or a proof of concept;
-- the CrossSync version, Windows version, phone model and Android version.
+## Protect your installation
 
-You should get a reply within a week. Once a fix is released, the report can be made public, with credit to you if you want it.
+A relay can read the content it forwards. Use a trusted server and one instance per group of trusted devices. If a device or login key is compromised, rotate the shared key, recreate the service, and sign in again on all devices. If the TLS private key may have leaked, replace the server identity as well and verify the new fingerprint through a trusted channel.
 
-## Supported versions
-
-Only the [latest release](https://github.com/Sanket-Baviskar/CrossSync/releases/latest) receives security fixes.
-
-## Scope
-
-In scope:
-- the network protocol, pairing and TLS: anything that lets an unpaired device connect, read or inject clipboard data, or send files;
-- the PC's file receiving, including path traversal and overwriting files;
-- the Android accessibility service, share target and file handling.
-
-Out of scope:
-- attacks that need control of the PC or phone themselves (malware already on the device, physical access to an unlocked device);
-- the SmartScreen warning on the unsigned Windows exe (known, see the README).
-
-How CrossSync protects your data is described in [Security model](README.md#security-model) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+[English instructions](README.md#security-model) · [中文说明](README.zh-CN.md#安全与隐私)
