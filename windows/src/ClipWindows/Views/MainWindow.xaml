@@ -67,6 +67,9 @@
                                     <DataTrigger Binding="{Binding IsConnected}" Value="False">
                                         <Setter Property="Background" Value="#F38BA8"/>
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsRelayOnline}" Value="True">
+                                        <Setter Property="Background" Value="#A6E3A1"/>
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Border.Style>
@@ -78,7 +81,10 @@
                                             <Setter Property="Text" Value="CONNECTED"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsConnected}" Value="False">
-                                            <Setter Property="Text" Value="WAITING FOR PHONE"/>
+                                            <Setter Property="Text" Value="WAITING"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsRelayOnline}" Value="True">
+                                            <Setter Property="Text" Value="RELAY ONLINE"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -91,14 +97,14 @@
                             <ItemsControl ItemsSource="{Binding ConnectedDevices}" DisplayMemberPath="DisplayName"/>
                         </Border.ToolTip>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Phones: " Foreground="#89B4FA" FontWeight="SemiBold" FontSize="12"/>
-                            <TextBlock Text="{Binding ConnectedDeviceName}" Foreground="#A6E3A1" FontWeight="Bold" FontSize="12"/>
+                            <TextBlock Text="{Binding ConnectedDeviceName}" Foreground="#A6E3A1" FontWeight="Bold" FontSize="12"
+                                       MaxWidth="180" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Send File to Phone" Command="{Binding SendFileCommand}"
+                    <Button Content="Send File" Command="{Binding SendFileCommand}"
                             Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"
                             Padding="14,7" Margin="0,0,8,0" BorderThickness="0" Cursor="Hand">
                         <Button.Resources>
@@ -123,7 +129,7 @@
         <!-- Content Tabs -->
         <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="12">
             <!-- Clipboard Tab -->
-            <TabItem Header="Clipboard Sync (Automatic 24/7)" Foreground="#CDD6F4" FontSize="13">
+            <TabItem Header="Clipboard Sync" Foreground="#CDD6F4" FontSize="13">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -137,7 +143,7 @@
                             <DockPanel Margin="0,0,0,8">
                                 <TextBlock Text="Minimizing hides to Tray" DockPanel.Dock="Right" HorizontalAlignment="Right" Margin="12,0,0,0"
                                            Foreground="#6C7086" FontSize="11"/>
-                                <TextBlock TextWrapping="Wrap" Text="⚡ Anything you copy on this PC or any connected phone syncs to all of them (turn off in Settings)."
+                                <TextBlock TextWrapping="Wrap" Text="⚡ Clipboard sync shares copies with all connected devices. Turn it off in Settings."
                                            Foreground="#89B4FA" FontWeight="SemiBold" FontSize="12"/>
                             </DockPanel>
                             <Grid>
@@ -148,7 +154,7 @@
                                 <TextBox Grid.Column="0" Text="{Binding ManualSendText, UpdateSourceTrigger=PropertyChanged}"
                                          Background="#1E1E2E" Foreground="#CDD6F4" BorderBrush="#313244" Padding="8,6" FontSize="12"
                                          VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" Content="Send Text to Phone" Command="{Binding SendManualTextCommand}"
+                                <Button Grid.Column="1" Content="Send Text" Command="{Binding SendManualTextCommand}"
                                         Background="#89B4FA" Foreground="#11111B" FontWeight="Bold" Padding="12,6" Margin="8,0,0,0"
                                         BorderThickness="0" Cursor="Hand"/>
                             </Grid>
@@ -244,6 +250,68 @@
                 </Grid>
             </TabItem>
 
+            <TabItem Header="Relay" Foreground="#CDD6F4" FontSize="13">
+                <ScrollViewer Margin="8,10,8,0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Border Background="#181825" CornerRadius="8" BorderBrush="#313244" BorderThickness="1" Padding="18,14">
+                            <StackPanel>
+                                <StackPanel.Resources>
+                                    <Style TargetType="TextBox">
+                                        <Setter Property="Background" Value="#1E1E2E"/>
+                                        <Setter Property="Foreground" Value="#CDD6F4"/>
+                                        <Setter Property="BorderBrush" Value="#45475A"/>
+                                        <Setter Property="Padding" Value="8,6"/>
+                                        <Setter Property="FontFamily" Value="Consolas"/>
+                                        <Setter Property="FontSize" Value="13"/>
+                                        <Setter Property="Margin" Value="0,4,0,12"/>
+                                    </Style>
+                                </StackPanel.Resources>
+                                <TextBlock Text="Self-hosted relay" FontSize="17" FontWeight="SemiBold" Foreground="#89B4FA"/>
+                                <TextBlock Text="Sign in to your Docker server to sync across networks. This turns off LAN listening and discovery."
+                                           TextWrapping="Wrap" Foreground="#BAC2DE" Margin="0,4,0,14"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="106"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Host name or IP address" Foreground="#CDD6F4"/>
+                                        <TextBox Text="{Binding RelayHost, UpdateSourceTrigger=PropertyChanged}" MaxLength="253" AutomationProperties.Name="Relay host"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="TCP port" Foreground="#CDD6F4"/>
+                                        <TextBox Text="{Binding RelayPort, UpdateSourceTrigger=PropertyChanged}" MaxLength="5" AutomationProperties.Name="Relay port"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Server certificate fingerprint · SHA-256 from the relay logs" Foreground="#CDD6F4"/>
+                                <TextBox Text="{Binding RelayFingerprint, UpdateSourceTrigger=PropertyChanged}" MaxLength="192"
+                                         AutomationProperties.Name="SHA-256 fingerprint" SpellCheck.IsEnabled="False"/>
+                                <TextBlock Text="Login key · CROSSSYNC_LOGIN_KEY from .env" Foreground="#CDD6F4"/>
+                                <PasswordBox x:Name="RelayKey" MaxLength="128" Background="#1E1E2E" Foreground="#CDD6F4" BorderBrush="#45475A"
+                                             Padding="8,6" Margin="0,4,0,6" AutomationProperties.Name="Login key"/>
+                                <TextBlock Text="Use a trusted copy of the fingerprint. Windows saves only a protected device token for automatic reconnects."
+                                           Foreground="#A6ADC8" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,14"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Sign in to relay" Click="SignInToRelay" Background="#89B4FA" Foreground="#11111B"
+                                            FontWeight="Bold" Padding="16,8" BorderThickness="0" Cursor="Hand"/>
+                                    <Button Content="Forget token and use LAN" Command="{Binding UseLanCommand}"
+                                            Visibility="{Binding IsRelayMode, Converter={StaticResource BoolToVisibility}}"
+                                            Background="#313244" Foreground="#CDD6F4" Padding="14,8" Margin="10,0,0,0" BorderThickness="0" Cursor="Hand"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{Binding StatusText}" Foreground="#89B4FA" Margin="12,12,12,4" TextWrapping="Wrap"/>
+                        <ItemsControl ItemsSource="{Binding ConnectedDevices}" Margin="12,4">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Foreground="#A6E3A1" Text="{Binding DisplayName}" Margin="0,2"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- Settings Tab -->
             <TabItem Header="Settings" Foreground="#CDD6F4" FontSize="13">
                 <ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
@@ -277,7 +345,7 @@
                                     </CheckBox>
                                     <StackPanel>
                                         <TextBlock Text="Clipboard Sync" Foreground="#CDD6F4" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="Send what you copy on this PC to your phones, and put text copied on a phone onto this PC's clipboard. Phones always relay to each other."
+                                        <TextBlock Text="Sync text and images with connected devices. CrossSync skips automatic sharing of 64-digit hex strings and relay key settings."
                                                    Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -291,7 +359,7 @@
                                     </CheckBox>
                                     <StackPanel>
                                         <TextBlock Text="Explorer Right-Click Menu" Foreground="#CDD6F4" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="Right-click any file → CrossSync → choose a phone. On Windows 11 it's under &quot;Show more options&quot;."
+                                        <TextBlock Text="Right-click any file → CrossSync → choose a device. On Windows 11 it's under &quot;Show more options&quot;."
                                                    Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -299,7 +367,8 @@
                         </Border>
 
                         <!-- Pairing -->
-                        <Border Margin="0,0,0,12" Padding="16,14" Background="#181825" CornerRadius="8" BorderBrush="#313244" BorderThickness="1">
+                        <Border Margin="0,0,0,12" Padding="16,14" Background="#181825" CornerRadius="8" BorderBrush="#313244" BorderThickness="1"
+                                Visibility="{Binding IsLanMode, Converter={StaticResource BoolToVisibility}}">
                             <StackPanel>
                                 <TextBlock Text="PAIRING" FontWeight="Bold" Foreground="#89B4FA" FontSize="11" Margin="0,0,0,10"/>
                                 <TextBlock Text="To connect a new phone, enter this code in the CrossSync app when it asks. The code works once."
@@ -340,7 +409,7 @@
                             <StackPanel>
                                 <TextBlock Text="STORAGE" FontWeight="Bold" Foreground="#89B4FA" FontSize="11" Margin="0,0,0,10"/>
                                 <TextBlock Text="Download Directory" Foreground="#CDD6F4" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6"/>
-                                <TextBlock Text="Files received from your phone are saved here." Foreground="#6C7086" FontSize="11" Margin="0,0,0,8"/>
+                                <TextBlock Text="Received files are saved here." Foreground="#6C7086" FontSize="11" Margin="0,0,0,8"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -363,7 +432,7 @@
                             <StackPanel>
                                 <TextBlock Text="ABOUT" FontWeight="Bold" Foreground="#89B4FA" FontSize="11" Margin="0,0,0,10"/>
                                 <TextBlock Text="CrossSync v1.0" Foreground="#CDD6F4" FontWeight="SemiBold" FontSize="13"/>
-                                <TextBlock Text="Automatic clipboard &amp; file sync between Windows and Android over your local network." 
+                                <TextBlock Text="Clipboard and file sync over LAN or a self-hosted TLS relay."
                                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
@@ -376,15 +445,17 @@
         <!-- Status Footer -->
         <Border Grid.Row="2" Background="#11111B" Padding="16,8" BorderBrush="#313244" BorderThickness="0,1,0,0">
             <DockPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding IsLanMode, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="PC IP: " Foreground="#89B4FA" FontWeight="SemiBold" FontSize="12"/>
                     <TextBlock Text="{Binding LocalIp}" Foreground="#A6E3A1" FontWeight="Bold" FontSize="12" Margin="0,0,16,0"/>
                     <TextBlock Text="Port: 45678" Foreground="#BAC2DE" FontSize="12" Margin="0,0,16,0"/>
                     <TextBlock Text="Pairing code: " Foreground="#89B4FA" FontWeight="SemiBold" FontSize="12"/>
                     <TextBlock Text="{Binding PairingCode}" Foreground="#A6E3A1" FontWeight="Bold" FontSize="12" FontFamily="Consolas" Margin="0,0,16,0"/>
-                    <TextBlock Text="{Binding StatusText}" Foreground="#6C7086" FontSize="11" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock HorizontalAlignment="Right" Foreground="#6C7086" FontSize="11" Text="CrossSync v1.0.0" VerticalAlignment="Center"/>
+                <TextBlock Text="RELAY" Foreground="#89B4FA" FontSize="12" FontWeight="Bold" Margin="0,0,14,0"
+                           Visibility="{Binding IsRelayMode, Converter={StaticResource BoolToVisibility}}"/>
+                <TextBlock Text="{Binding StatusText}" Foreground="#BAC2DE" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>
     </Grid>

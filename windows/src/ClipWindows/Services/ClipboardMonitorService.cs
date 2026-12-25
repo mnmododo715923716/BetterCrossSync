@@ -116,7 +116,8 @@ public class ClipboardMonitorService : IDisposable
             if (Clipboard.ContainsText())
             {
                 string text = Clipboard.GetText();
-                if (!string.IsNullOrEmpty(text) && text != _lastSyncedText)
+                // Do not leak the relay key while setting up another device or rotating keys.
+                if (!string.IsNullOrEmpty(text) && text != _lastSyncedText && !IsRelaySecret(text))
                 {
                     _lastSyncedText = text;
                     ClipboardTextCopied?.Invoke(text);
@@ -136,6 +137,16 @@ public class ClipboardMonitorService : IDisposable
         {
             // Clipboard access concurrency guard
         }
+    }
+
+    internal static bool IsRelaySecret(string text)
+    {
+        if (text.Contains("CROSSSYNC_LOGIN_KEY", StringComparison.OrdinalIgnoreCase)) return true;
+        var trimmed = text.AsSpan().Trim();
+        if (trimmed.Length != 64) return false;
+        foreach (char c in trimmed)
+            if (!Uri.IsHexDigit(c)) return false;
+        return true;
     }
 
     /// <summary>

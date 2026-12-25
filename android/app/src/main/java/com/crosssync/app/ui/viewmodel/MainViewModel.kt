@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.crosssync.app.data.repository.SettingsRepository
+import com.crosssync.app.protocol.PairingCredential
 import com.crosssync.app.service.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,9 +67,9 @@ class MainViewModel @Inject constructor(
 
     // ---- Pairing ----
 
-    /** Uses [code] (shown on the PC) for the next handshake and reconnects. */
-    fun submitPairingCode(code: String) {
-        settingsRepository.submitPairingCode(code)
+    fun submitPairing(input: String, fingerprint: String) {
+        if (fingerprint != pairingFingerprint.value) return
+        settingsRepository.pendingPairing = PairingCredential.create(input, fingerprint, settingsRepository.deviceId)
         settingsRepository.setServiceEnabled(true)
         TcpConnectionService.start(context, TcpConnectionService.ACTION_RECONNECT)
     }

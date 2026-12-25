@@ -38,7 +38,7 @@ public static class ExplorerContextMenu
             if (devices.Count > 1)
             {
                 // ECF_SEPARATORAFTER: a line between "All" and the individual phones
-                AddItem(exe, $"{order++:D2}", "All connected phones", AllTarget, commandFlags: 0x40);
+                AddItem(exe, $"{order++:D2}", "All connected devices", AllTarget, commandFlags: 0x40);
             }
 
             foreach (var device in devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))

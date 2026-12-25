@@ -3,6 +3,7 @@ package com.crosssync.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.crosssync.app.protocol.PairingCredential
 import com.crosssync.app.protocol.ProtocolConstants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,9 +59,8 @@ class SettingsRepository @Inject constructor(
     private val _hasPairings = MutableStateFlow(pairingKeys().isNotEmpty())
     val hasPairings: StateFlow<Boolean> = _hasPairings.asStateFlow()
 
-    /** Pairing code the user just typed; used for the next handshake only, never persisted. */
-    private val _pendingPairingCode = MutableStateFlow<String?>(null)
-    val pendingPairingCode: StateFlow<String?> = _pendingPairingCode.asStateFlow()
+    /** Only a derived token or a LAN code can wait for the next handshake. */
+    @Volatile var pendingPairing: PairingCredential? = null
 
     /** Stable random ID the PC uses to recognize this phone. */
     val deviceId: String
@@ -71,11 +71,13 @@ class SettingsRepository @Inject constructor(
     // ---- Setters ----
 
     fun setPeerIp(ip: String) {
+        if (ip != _peerIp.value) pendingPairing = null
         _peerIp.value = ip
         prefs.edit { putString(KEY_PEER_IP, ip) }
     }
 
     fun setPeerPort(port: Int) {
+        if (port != _peerPort.value) pendingPairing = null
         _peerPort.value = port
         prefs.edit { putInt(KEY_PEER_PORT, port) }
     }
@@ -101,17 +103,23 @@ class SettingsRepository @Inject constructor(
     }
 
     fun setServiceEnabled(enabled: Boolean) {
+        if (!enabled) pendingPairing = null
         _serviceEnabled.value = enabled
         prefs.edit { putBoolean(KEY_SERVICE_ENABLED, enabled) }
     }
 
     // ---- Pairing ----
 
-    fun tokenFor(fingerprint: String): String? = prefs.getString(KEY_TOKEN_PREFIX + fingerprint, null)
+    fun tokenFor(fingerprint: String): String? {
+        val stored = prefs.getString(KEY_TOKEN_PREFIX + fingerprint, null) ?: return null
+        return runCatching { PairingStore.open(fingerprint, stored) }.getOrNull()
+    }
 
-    fun saveToken(fingerprint: String, token: String) {
-        prefs.edit { putString(KEY_TOKEN_PREFIX + fingerprint, token) }
+    fun saveToken(fingerprint: String, token: String): Boolean {
+        val sealed = runCatching { PairingStore.seal(fingerprint, token) }.getOrNull() ?: return false
+        prefs.edit { putString(KEY_TOKEN_PREFIX + fingerprint, sealed) }
         _hasPairings.value = true
+        return true
     }
 
     fun removeToken(fingerprint: String) {
@@ -120,22 +128,16 @@ class SettingsRepository @Inject constructor(
     }
 
     fun forgetAllPairings() {
+        pendingPairing = null
         prefs.edit { pairingKeys().forEach { remove(it) } }
         _hasPairings.value = false
-    }
-
-    fun submitPairingCode(code: String) {
-        _pendingPairingCode.value = code.trim()
-    }
-
-    fun clearPendingPairingCode() {
-        _pendingPairingCode.value = null
     }
 
     private fun pairingKeys(): List<String> = prefs.all.keys.filter { it.startsWith(KEY_TOKEN_PREFIX) }
 
     /** Restores user settings. Pairings and the device ID are kept, so the PC still recognizes this phone. */
     fun resetToDefaults() {
+        pendingPairing = null
         prefs.edit {
             listOf(
                 KEY_PEER_IP, KEY_PEER_PORT, KEY_AUTO_START, KEY_CLIPBOARD_SYNC,

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.crosssync.app.protocol.ChecksumManager
+import com.crosssync.app.protocol.PairingCredential
 import com.crosssync.app.protocol.ProtocolConstants
 import com.crosssync.app.service.ClipboardAccessibilityService
 import com.crosssync.app.service.TcpConnectionService
@@ -44,10 +45,11 @@ object ClipboardSync {
      */
     fun sendIfNew(context: Context, clip: ClipData?): Boolean {
         if (clip == null || clip.itemCount == 0) return false
+        if (TcpConnectionService.connectionState.value == TcpConnectionService.ConnectionState.PAIRING_REQUIRED) return true
         if (!autoSyncAllowed(context)) return true
         when (val content = read(context, clip)) {
             is ClipContent.Text ->
-                if (ClipboardAccessibilityService.claimIfNew(content.text)) {
+                if (!PairingCredential.looksLikeSecret(content.text) && ClipboardAccessibilityService.claimIfNew(content.text)) {
                     TcpConnectionService.sendClipboardText(context, content.text)
                 }
             is ClipContent.Image ->

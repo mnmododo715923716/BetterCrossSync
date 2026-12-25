@@ -23,7 +23,7 @@ public partial class MainViewModel : ObservableObject
 {
     private const int MaxHistoryItems = 200;
     private const string ListeningStatus = "Listening for Android devices on port 45678...";
-    private const string WaitingText = "Waiting for phones...";
+    private const string WaitingText = "Waiting for devices…";
 
     private readonly AppSettings _settings;
     private readonly NetworkServerService _networkServer;
@@ -64,7 +64,13 @@ public partial class MainViewModel : ObservableObject
     /// <summary>Raised for tray notifications: (title, message, isError).</summary>
     public event Action<string, string, bool>? UserNotification;
 
-    public string CertificateFingerprint => _networkServer.CertificateFingerprint;
+    public string CertificateFingerprint => IsLanMode ? _networkServer.CertificateFingerprint : "";
+    public bool IsLanMode => _settings.Relay == null;
+    public bool IsRelayMode => !IsLanMode;
+    public bool IsRelayOnline => _networkServer.IsRelayOnline;
+    public string RelayHost { get; set; }
+    public string RelayPort { get; set; }
+    public string RelayFingerprint { get; set; }
 
     public ObservableCollection<ClipboardPayload> ClipboardHistory { get; } = new();
     public ObservableCollection<TransferItem> Transfers { get; } = new();
@@ -74,12 +80,26 @@ public partial class MainViewModel : ObservableObject
     public MainViewModel()
     {
         _settings = AppSettings.Load();
+        RelayHost = _settings.Relay?.Host ?? "";
+        RelayPort = (_settings.Relay?.Port ?? ProtocolConstants.DefaultPort).ToString();
+        RelayFingerprint = _settings.Relay?.Fingerprint ?? "";
         _networkServer = new NetworkServerService(_settings);
         _discoveryService = new DeviceDiscoveryService();
         _clipboardMonitor = new ClipboardMonitorService();
 
         _networkServer.ClientConnected += OnClientConnected;
         _networkServer.ClientDisconnected += OnClientDisconnected;
+        _networkServer.RelayStateChanged += (status, peers, ct) => Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (ct.IsCancellationRequested || IsLanMode) return;
+            bool refreshMenu = peers.Count > 0 || ConnectedDevices.Count > 0;
+            ConnectedDevices.Clear();
+            foreach (var peer in peers) ConnectedDevices.Add(peer);
+            RefreshConnectionSummary();
+            OnPropertyChanged(nameof(IsRelayOnline));
+            StatusText = status;
+            if (refreshMenu) RefreshExplorerMenu();
+        });
         _networkServer.ClipboardTextReceived += OnRemoteClipboardReceived;
         _networkServer.ClipboardImageReceived += OnRemoteClipboardImageReceived;
         _networkServer.FileTransferStarted += OnFileTransferStarted;
@@ -160,7 +180,7 @@ public partial class MainViewModel : ObservableObject
     {
         var dialog = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Select download folder for files received from phone",
+            Description = "Select a download folder for received files",
             SelectedPath = DownloadDirectory,
             UseDescriptionForTitle = true
         };
@@ -197,6 +217,14 @@ public partial class MainViewModel : ObservableObject
             PairedDevices.Add(device);
         }
         // Also rewrites the menu's exe path, in case the app was moved
+        RefreshExplorerMenu();
+    }
+
+    private void RefreshExplorerMenu()
+    {
+        var devices = IsLanMode
+            ? _settings.GetPairedDevices()
+            : ConnectedDevices.Select(d => new PairedDevice { DeviceId = d.DeviceId, Name = d.DeviceName }).ToList();
         ExplorerContextMenu.Update(devices, IsExplorerMenuEnabled);
     }
 
@@ -204,7 +232,7 @@ public partial class MainViewModel : ObservableObject
     {
         _settings.ExplorerMenuEnabled = value;
         _settings.Save();
-        ExplorerContextMenu.Update(_settings.GetPairedDevices(), value);
+        RefreshExplorerMenu();
     }
 
     // ── Network ──────────────────────────────────────────────────────────────
@@ -246,8 +274,49 @@ public partial class MainViewModel : ObservableObject
     public void Initialize(Window window)
     {
         _clipboardMonitor.Start(window);
-        _discoveryService.Start();
+        StartNetwork();
+    }
+
+    private void StartNetwork()
+    {
+        if (IsLanMode) _discoveryService.Start();
+        else StatusText = "Connecting to relay…";
         _networkServer.Start();
+    }
+
+    public void ConnectRelay(string key)
+    {
+        var profile = RelayProfile.Create(RelayHost, RelayPort, RelayFingerprint, key, _settings.RelayDeviceId);
+        SwitchNetwork(profile);
+    }
+
+    [RelayCommand]
+    private void UseLan() => SwitchNetwork(null);
+
+    private void SwitchNetwork(RelayProfile? relay)
+    {
+        if (Transfers.Any(t => t.IsActive) &&
+            MessageBox.Show("Switching will stop active transfers. Continue?", "CrossSync",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        _discoveryService.Stop();
+        _networkServer.Stop();
+        var previous = _settings.Relay;
+        _settings.Relay = relay;
+        if (!_settings.Save())
+        {
+            _settings.Relay = previous;
+            MessageBox.Show("Could not save settings. The previous connection mode will be used.",
+                "CrossSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        OnPropertyChanged(nameof(IsLanMode));
+        OnPropertyChanged(nameof(IsRelayMode));
+        OnPropertyChanged(nameof(IsRelayOnline));
+        OnPropertyChanged(nameof(CertificateFingerprint));
+        ConnectedDevices.Clear();
+        RefreshConnectionSummary();
+        RefreshExplorerMenu();
+        StartNetwork();
     }
 
     public void Shutdown()
@@ -261,6 +330,7 @@ public partial class MainViewModel : ObservableObject
     {
         Application.Current?.Dispatcher.Invoke(() =>
         {
+            if (IsRelayMode) return;
             // A reconnecting phone replaces its own old entry
             RemoveConnected(peer.DeviceId);
             ConnectedDevices.Add(peer);
@@ -272,6 +342,7 @@ public partial class MainViewModel : ObservableObject
     {
         Application.Current?.Dispatcher.Invoke(() =>
         {
+            if (IsRelayMode) return;
             RemoveConnected(peer.DeviceId);
             RefreshConnectionSummary();
         });
@@ -292,7 +363,7 @@ public partial class MainViewModel : ObservableObject
         {
             0 => WaitingText,
             1 => ConnectedDevices[0].DisplayName,
-            _ => $"{ConnectedDevices.Count} phones"
+            _ => $"{ConnectedDevices.Count} devices"
         };
         StatusText = ConnectedDevices.Count switch
         {
@@ -420,13 +491,13 @@ public partial class MainViewModel : ObservableObject
     {
         if (!IsConnected)
         {
-            MessageBox.Show("Please wait for a phone to connect first.", "Not Connected", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Please wait for another device to connect first.", "Not Connected", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Select Files to Send to Phone",
+            Title = "Select Files to Send",
             Multiselect = true
         };
         if (dialog.ShowDialog() != true) return;
@@ -473,8 +544,9 @@ public partial class MainViewModel : ObservableObject
 
         bool sendToAll = target == ExplorerContextMenu.AllTarget;
         string targetName = sendToAll
-            ? "your phones"
-            : _settings.GetPairedDevices().FirstOrDefault(d => d.DeviceId == target)?.Name ?? "the phone";
+            ? "your devices"
+            : ConnectedDevices.FirstOrDefault(d => d.DeviceId == target)?.DeviceName ??
+              _settings.GetPairedDevices().FirstOrDefault(d => d.DeviceId == target)?.Name ?? "the device";
 
         List<DevicePeer> Resolve() => sendToAll
             ? ConnectedDevices.ToList()
@@ -489,7 +561,7 @@ public partial class MainViewModel : ObservableObject
         if (targets.Count == 0)
         {
             UserNotification?.Invoke("Not sent",
-                $"{targetName} isn't connected. Open CrossSync on the phone and try again.", true);
+                $"{targetName} isn't connected. Open CrossSync on the receiving device and try again.", true);
             return;
         }
 

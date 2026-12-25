@@ -37,6 +37,8 @@ public class AppSettings
     public bool ClipboardSyncEnabled { get; set; } = true;
     public bool ExplorerMenuEnabled { get; set; } = true;
     public List<PairedDevice> PairedDevices { get; set; } = new();
+    public string RelayDeviceId { get; set; } = Guid.NewGuid().ToString("D");
+    public RelayProfile? Relay { get; set; }
 
     public event Action? PairedDevicesChanged;
 
@@ -63,7 +65,7 @@ public class AppSettings
         return new AppSettings();
     }
 
-    public void Save()
+    public bool Save()
     {
         lock (_lock)
         {
@@ -73,10 +75,12 @@ public class AppSettings
                 string tmp = FilePath + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions));
                 File.Move(tmp, FilePath, overwrite: true);
+                return true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Failed to save settings: {ex.Message}");
+                return false;
             }
         }
     }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -48,19 +50,21 @@ fun TransfersScreen(
     val completedTransfers by viewModel.completedTransfers.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     val otherDevices by viewModel.otherDevices.collectAsStateWithLifecycle()
-    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+    val onRelay by viewModel.onRelay.collectAsStateWithLifecycle()
+    var pendingUri by remember(onRelay) { mutableStateOf<Uri?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        // With other phones online, ask where it goes; otherwise straight to the PC
-        if (otherDevices.isEmpty()) viewModel.sendFile(uri) else pendingUri = uri
+        // On a relay, only send to explicit recipients. Never assume a PC is present.
+        if (otherDevices.isEmpty() && !onRelay) viewModel.sendFile(uri) else pendingUri = uri
     }
 
     pendingUri?.let { uri ->
         DestinationDialog(
             phones = otherDevices,
+            relay = onRelay,
             onSend = { toPc, ids ->
                 viewModel.sendFile(uri, toPc, ids)
                 pendingUri = null
@@ -141,7 +145,7 @@ fun TransfersScreen(
             when (selectedTab) {
                 0 -> TransferList(
                     transfers = activeTransfers,
-                    emptyLabel = "No active transfers — tap 'Send File to PC'",
+                    emptyLabel = "No active transfers — tap 'Send File'",
                     onCancel = viewModel::cancelTransfer,
                 )
                 1 -> TransferList(
@@ -158,18 +162,20 @@ fun TransfersScreen(
 @Composable
 private fun DestinationDialog(
     phones: List<PeerDevice>,
+    relay: Boolean,
     onSend: (toPc: Boolean, targetIds: List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var toPc by remember { mutableStateOf(true) }
-    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    var toPc by remember(relay) { mutableStateOf(!relay) }
+    var chosen by remember(relay, phones) { mutableStateOf(emptySet<String>()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Send to") },
         text = {
-            Column {
-                DestinationRow("PC", toPc) { toPc = it }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!relay) DestinationRow("PC", toPc) { toPc = it }
+                if (relay && phones.isEmpty()) Text("No other devices are online.")
                 phones.forEach { phone ->
                     DestinationRow(phone.name, phone.id in chosen) { on ->
                         chosen = if (on) chosen + phone.id else chosen - phone.id

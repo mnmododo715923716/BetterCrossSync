@@ -1,0 +1,26 @@
+name: crosssync
+services:
+  relay:
+    image: crosssync-relay:2.0
+    build:
+      context: .
+    restart: unless-stopped
+    ports:
+      - "${CROSSSYNC_BIND:-0.0.0.0}:${CROSSSYNC_PORT:-45678}:45678/tcp"
+    secrets:
+      - login_key
+    volumes:
+      - identity:/state
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 512m
+    environment:
+      GOMEMLIMIT: 400MiB
+secrets:
+  login_key:
+    environment: CROSSSYNC_LOGIN_KEY
+volumes:
+  identity: {}

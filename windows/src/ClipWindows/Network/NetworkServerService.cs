@@ -28,7 +28,7 @@ namespace ClipWindows.Network;
 /// the current pairing code). A phone that reconnects replaces only its own old connection, so
 /// an unpaired device on the LAN can neither exchange data nor kick a paired phone off.
 /// </summary>
-public class NetworkServerService : IDisposable
+public partial class NetworkServerService : IDisposable
 {
     private const int HeartbeatIntervalMs = 20_000;
     private const int PeerTimeoutMs = 60_000;
@@ -47,8 +47,9 @@ public class NetworkServerService : IDisposable
     };
 
     /// <summary>One authenticated phone connection and its per-connection transfer state.</summary>
-    private sealed class ClientConnection(TcpClient client, Stream stream, DevicePeer peer)
+    private sealed class ClientConnection(TcpClient client, Stream stream, DevicePeer peer, bool isRelay = false)
     {
+        public bool IsRelay { get; } = isRelay;
         public TcpClient Client { get; } = client;
         public Stream Stream { get; } = stream;
         public DevicePeer Peer { get; } = peer;
@@ -75,7 +76,9 @@ public class NetworkServerService : IDisposable
     /// </summary>
     private sealed record FileRoute(bool Pc, List<string>? To)
     {
+        [JsonIgnore]
         public IReadOnlyList<string> Targets => To ?? new List<string>();
+        [JsonIgnore]
         public bool KeepOnPc => Pc || Targets.Count == 0;
     }
 
@@ -84,7 +87,8 @@ public class NetworkServerService : IDisposable
     private const int RelayConnectWaitMs = 30_000;
 
     private readonly AppSettings _settings;
-    private readonly X509Certificate2 _certificate;
+    private readonly Lazy<X509Certificate2> _certificate =
+        new(() => CertificateManager.LoadOrCreate(AppSettings.DataDirectory));
     private readonly object _pairingLock = new();
     private readonly ConcurrentDictionary<string, ClientConnection> _clients = new();
     private readonly ConcurrentDictionary<IPAddress, FailureRecord> _failures = new();
@@ -110,14 +114,14 @@ public class NetworkServerService : IDisposable
     public NetworkServerService(AppSettings settings)
     {
         _settings = settings;
-        _certificate = CertificateManager.LoadOrCreate(AppSettings.DataDirectory);
         DownloadDirectory = settings.DownloadDirectory;
     }
 
-    public bool IsClientConnected => !_clients.IsEmpty;
-    public IReadOnlyList<DevicePeer> ConnectedDevices => _clients.Values.Select(c => c.Peer).ToList();
+    public bool IsClientConnected => ConnectedDevices.Count > 0;
+    public IReadOnlyList<DevicePeer> ConnectedDevices => _settings.Relay != null
+        ? _relayPeers : _clients.Values.Select(c => c.Peer).ToList();
     public string DownloadDirectory { get; set; }
-    public string CertificateFingerprint => CertificateManager.FormatFingerprint(_certificate);
+    public string CertificateFingerprint => CertificateManager.FormatFingerprint(_certificate.Value);
 
     public string PairingCode
     {
@@ -130,14 +134,18 @@ public class NetworkServerService : IDisposable
         try
         {
             Directory.CreateDirectory(DownloadDirectory);
-            CleanupStaleTempFiles();
+            if (_settings.Relay == null) CleanupStaleTempFiles();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Download directory setup failed: {ex.Message}");
         }
         _cts = new CancellationTokenSource();
-        _ = RunServerLoopAsync(port, _cts.Token);
+        var ct = _cts.Token;
+        if (_settings.Relay is { } relay)
+            _ = Task.Run(() => RunRelayLoopAsync(relay, ct));
+        else
+            _ = RunServerLoopAsync(port, ct);
     }
 
     public void RegeneratePairingCode()
@@ -222,7 +230,7 @@ public class NetworkServerService : IDisposable
 
             await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
-                ServerCertificate = _certificate,
+                ServerCertificate = _certificate.Value,
                 ClientCertificateRequired = false
             }, handshakeCts.Token);
 
@@ -237,7 +245,7 @@ public class NetworkServerService : IDisposable
             Interlocked.Decrement(ref _pendingConnections);
         }
 
-        if (peer == null || ssl == null)
+        if (peer == null || ssl == null || ct.IsCancellationRequested)
         {
             if (endpoint != null) RecordFailedConnection(endpoint.Address);
             try { ssl?.Dispose(); } catch { }
@@ -508,7 +516,8 @@ public class NetworkServerService : IDisposable
                         ClipboardTextReceived?.Invoke(text, conn.Peer);
 
                         // Hub: pass it on to every other phone
-                        _ = SendClipboardTextAsync(text, exceptDeviceId: conn.Peer.DeviceId);
+                        if (!conn.IsRelay && !ct.IsCancellationRequested)
+                            _ = SendClipboardTextAsync(text, exceptDeviceId: conn.Peer.DeviceId);
                         break;
                     }
 
@@ -519,7 +528,8 @@ public class NetworkServerService : IDisposable
                         if (!ClipboardImagePayload.TryParse(imageBuf, out _, out _)) break;
 
                         ClipboardImageReceived?.Invoke(imageBuf, conn.Peer);
-                        _ = SendToAllAsync(MessageType.ClipboardImage, imageBuf, exceptDeviceId: conn.Peer.DeviceId);
+                        if (!conn.IsRelay && !ct.IsCancellationRequested)
+                            _ = SendToAllAsync(MessageType.ClipboardImage, imageBuf, exceptDeviceId: conn.Peer.DeviceId);
                         break;
                     }
 
@@ -607,7 +617,15 @@ public class NetworkServerService : IDisposable
                         break;
                     }
 
-                    case MessageType.FileRoute:
+                    case MessageType.DeviceList when conn.IsRelay:
+                    {
+                        byte[] deviceBuf = new byte[header.PayloadLength];
+                        await stream.ReadExactlyAsync(deviceBuf, ct);
+                        HandleRelayPeers(conn, deviceBuf, ct);
+                        break;
+                    }
+
+                    case MessageType.FileRoute when !conn.IsRelay:
                     {
                         byte[] routeBuf = new byte[header.PayloadLength];
                         await stream.ReadExactlyAsync(routeBuf, ct);
@@ -899,7 +917,9 @@ public class NetworkServerService : IDisposable
     /// </summary>
     private async Task SendToAllAsync(MessageType type, byte[] payload, string? exceptDeviceId, CancellationToken ct = default)
     {
-        var targets = _clients.Values.Where(c => c.Peer.DeviceId != exceptDeviceId).ToList();
+        List<ClientConnection> targets = _settings.Relay == null
+            ? _clients.Values.Where(c => c.Peer.DeviceId != exceptDeviceId).ToList()
+            : exceptDeviceId == null && _relayConnection is { Closed: false } relay ? [relay] : [];
         await Task.WhenAll(targets.Select(async conn =>
         {
             try
@@ -935,7 +955,8 @@ public class NetworkServerService : IDisposable
         };
         FileTransferStarted?.Invoke(transfer);
 
-        if (!_clients.TryGetValue(target.DeviceId, out var conn))
+        var conn = FindConnection(target.DeviceId);
+        if (conn == null)
         {
             transfer.Status = TransferStatus.Failed;
             transfer.ErrorMessage = $"{target.DeviceName} is not connected";
@@ -960,6 +981,12 @@ public class NetworkServerService : IDisposable
             nameBytes.CopyTo(metaPayload, 4);
             BinaryPrimitives.WriteInt64BigEndian(metaPayload.AsSpan(4 + nameBytes.Length, 8), fileInfo.Length);
             Encoding.ASCII.GetBytes(transfer.Sha256).CopyTo(metaPayload, 4 + nameBytes.Length + 8);
+            if (conn.IsRelay)
+            {
+                var route = new FileRoute(false, [target.DeviceId]);
+                await SendFrameAsync(conn, MessageType.FileRoute, ProtocolFlags.None,
+                    JsonSerializer.SerializeToUtf8Bytes(route, JsonOptions), ct);
+            }
             await SendFrameAsync(conn, MessageType.FileMeta, ProtocolFlags.None, metaPayload, ct);
 
             // Empty file: the loop below never runs, so send a single empty LAST_CHUNK
@@ -1040,7 +1067,8 @@ public class NetworkServerService : IDisposable
             item.Status = TransferStatus.Cancelled;
             return;
         }
-        if (!_clients.TryGetValue(item.DeviceId, out var conn)) return;
+        var conn = _settings.Relay == null ? _clients.GetValueOrDefault(item.DeviceId) : _relayConnection;
+        if (conn == null) return;
 
         if (ReferenceEquals(item, conn.OutgoingTransfer))
         {
@@ -1109,6 +1137,12 @@ public class NetworkServerService : IDisposable
     public void Stop()
     {
         _cts?.Cancel();
+        lock (_relayLock)
+        {
+            _relayConnection?.Close();
+            _relayConnection = null;
+            _relayPeers = [];
+        }
         foreach (var conn in _clients.Values)
         {
             conn.Close();
@@ -1123,7 +1157,7 @@ public class NetworkServerService : IDisposable
     public void Dispose()
     {
         Stop();
-        _certificate.Dispose();
+        if (_certificate.IsValueCreated) _certificate.Value.Dispose();
         GC.SuppressFinalize(this);
     }
 }

@@ -1,5 +1,23 @@
 # CrossSync wire protocol (version 2)
 
+## Self-hosted relay
+
+The optional Docker relay accepts TLS 1.2 and 1.3 on TCP 45678 and has no discovery port. Windows and Android both act as clients. Frame layout and message IDs are shared with LAN mode. The relay rejects unknown frame types, nonzero reserved bytes, unsupported flags, excessive lengths and application data before login.
+
+1. Pin the SHA-256 hash of the DER leaf certificate through a trusted channel. Use 64 lowercase hexadecimal digits with no separators. An Android client may first fetch the certificate over TLS and disconnect without sending user data.
+2. Use a stable lowercase, hyphenated device UUID. Decode the server's 64 hex digit `CROSSSYNC_LOGIN_KEY` to 32 bytes. Compute a device credential with the following expression.
+
+   ```text
+   hex_lower(HMAC_SHA256(key_bytes, UTF8("CrossSync-v2:" + fingerprint + ":" + deviceId)))
+   ```
+
+3. Send the v2 HANDSHAKE with `name`, `deviceId`, `version: 2` and this credential as `token`. Never send the original key or a LAN pairing code. Success contains `accepted: true`, `version: 2`, `relay: true`, and `name: "CrossSync Relay"`. Failure uses `invalid_token`, `unsupported_version` or `server_full`. The service returns no credential. The reusable device token must be protected like a password. Recreating the relay with a new login key invalidates all existing tokens.
+4. DEVICE_LIST lists other authenticated peers. Text and images go to all other online peers. Every file requires a fresh FILE_ROUTE with `{"pc":false,"to":["device-uuid"]}`. Missing or empty routes are rejected. The relay reserves every listed receiver before it forwards metadata. An unavailable or busy receiver results in TRANSFER_CANCEL to the sender. There is no offline storage, resume or positive delivery receipt. Once a transfer begins, a receiver can cancel its own copy. The last receiver to leave cancels the source stream.
+
+The relay terminates TLS and processes plaintext in memory. Each deployment forms one shared trust group. Do not give its key to unrelated users. Only the certificate and private key persist in the identity volume. Clients check file sizes and SHA-256 as in LAN mode.
+
+## Direct LAN mode
+
 The Windows app is the **hub**: it listens for connections, and every phone connects to it.
 Phone ↔ phone traffic (clipboard, files) is relayed by the PC.
 

@@ -14,8 +14,10 @@ import com.crosssync.app.service.FileRoute
 import com.crosssync.app.service.PeerDevice
 import com.crosssync.app.service.TcpConnectionService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -49,23 +51,38 @@ class ShareReceiverActivity : ComponentActivity() {
 
         if (uris.isEmpty()) {
             TcpConnectionService.sendClipboardText(this, text!!)
-            toast(if (isConnected()) "Sent to PC clipboard" else "Will send to PC clipboard once connected")
+            toast(if (isConnected()) "Sent to connected devices" else "Will send to connected devices once online")
             finish()
             return
         }
 
-        val phones = TcpConnectionService.otherDevices.value
-        if (phones.isEmpty()) {
-            send(uris, FileRoute(), "PC")
-        } else {
-            askWhereToSend(uris, phones)
+        lifecycleScope.launch {
+            if (!isConnected()) {
+                toast("Waiting for CrossSync…")
+                withTimeoutOrNull(10_000) {
+                    TcpConnectionService.connectionState.first {
+                        it == TcpConnectionService.ConnectionState.CONNECTED || it == TcpConnectionService.ConnectionState.PAIRING_REQUIRED
+                    }
+                }
+            }
+            val relay = TcpConnectionService.onRelay.value
+            val phones = if (relay) {
+                withTimeoutOrNull(2_000) { TcpConnectionService.otherDevices.first { it.isNotEmpty() } }.orEmpty()
+            } else TcpConnectionService.otherDevices.value
+            when {
+                !isConnected() -> { toast("Open CrossSync to connect first"); finish() }
+                relay && phones.isEmpty() -> { toast("No other devices are online"); finish() }
+                phones.isEmpty() -> send(uris, FileRoute(), "PC")
+                else -> askWhereToSend(uris, phones, relay)
+            }
         }
     }
 
-    /** Other phones are online: let the user pick the PC and/or phones (PC preselected). */
-    private fun askWhereToSend(uris: List<Uri>, phones: List<PeerDevice>) {
-        val labels = arrayOf("PC") + phones.map { it.name }
-        val checked = BooleanArray(labels.size).also { it[0] = true }
+    /** The PC entry is meaningful only for a LAN session. Relay sends require explicit recipients. */
+    private fun askWhereToSend(uris: List<Uri>, phones: List<PeerDevice>, relay: Boolean) {
+        val prefix = if (relay) emptyArray<String>() else arrayOf("PC")
+        val labels = prefix + phones.map { it.name }
+        val checked = BooleanArray(labels.size).also { it[0] = !relay }
 
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(if (uris.size == 1) "Send to" else "Send ${uris.size} files to")
@@ -77,14 +94,15 @@ class ShareReceiverActivity : ComponentActivity() {
 
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val chosen = phones.filterIndexed { i, _ -> checked[i + 1] }
-                if (!checked[0] && chosen.isEmpty()) {
+                val chosen = phones.filterIndexed { i, _ -> checked[i + prefix.size] }
+                val toPc = !relay && checked[0]
+                if (!toPc && chosen.isEmpty()) {
                     toast("Pick at least one destination")
                     return@setOnClickListener
                 }
                 dialog.dismiss()
-                val names = (if (checked[0]) listOf("PC") else emptyList()) + chosen.map { it.name }
-                send(uris, FileRoute(toPc = checked[0], toDevices = chosen.map { it.id }), names.joinToString(", "))
+                val names = (if (toPc) listOf("PC") else emptyList()) + chosen.map { it.name }
+                send(uris, FileRoute(toPc = toPc, toDevices = chosen.map { it.id }), names.joinToString(", "))
             }
         }
         dialog.show()

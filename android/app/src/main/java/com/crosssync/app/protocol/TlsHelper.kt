@@ -12,7 +12,7 @@ import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
 /**
- * TLS for the connection to the Windows PC.
+ * TLS for the connection to a Windows PC or a self-hosted relay.
  *
  * The PC presents a self-signed certificate, so it can't be validated against a CA. Instead the
  * PC is identified by the SHA-256 fingerprint of its certificate: a pairing token is stored per
@@ -30,6 +30,7 @@ object TlsHelper {
         // Identity is checked by fingerprint after the handshake (see class docs)
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             if (chain.isNullOrEmpty()) throw CertificateException("No server certificate")
+            chain.first().checkValidity()
         }
 
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -44,6 +45,7 @@ object TlsHelper {
     /** Layers TLS over an already-connected [socket] and completes the handshake. */
     fun wrap(socket: Socket, host: String, port: Int, handshakeTimeoutMs: Int): SSLSocket {
         val ssl = socketFactory.createSocket(socket, host, port, true) as SSLSocket
+        ssl.enabledProtocols = ssl.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
         ssl.soTimeout = handshakeTimeoutMs
         ssl.startHandshake()
         return ssl
@@ -56,7 +58,7 @@ object TlsHelper {
             .joinToString("") { "%02X".format(it) }
     }
 
-    /** First 128 bits in groups of four, the same format the PC shows in Settings → Pairing. */
-    fun formatFingerprint(fingerprint: String): String =
-        fingerprint.take(32).chunked(4).joinToString(" ")
+    /** Legacy PCs display 128 bits. Relays display the entire SHA-256 fingerprint. */
+    fun formatFingerprint(fingerprint: String, relay: Boolean): String =
+        fingerprint.take(if (relay) 64 else 32).chunked(4).joinToString(" ")
 }

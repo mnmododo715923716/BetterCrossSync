@@ -74,8 +74,8 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = ipDraft,
                     onValueChange = { ipDraft = it },
-                    label = { Text("Peer IP Address") },
-                    placeholder = { Text("192.168.1.100") },
+                    label = { Text("Hostname or IP") },
+                    placeholder = { Text("sync.example.org") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = outlinedTextFieldColors(),
@@ -84,7 +84,7 @@ fun SettingsScreen(
                             IconButton(onClick = { settings.setPeerIp(ipDraft.trim()) }) {
                                 Icon(
                                     Icons.Rounded.Check,
-                                    contentDescription = "Save IP",
+                                    contentDescription = "Save host",
                                     tint = StatusConnected,
                                 )
                             }
@@ -119,7 +119,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Connections are encrypted. A new PC asks for the pairing code shown in CrossSync on that PC.",
+                    text = "Use a hostname or IP without https://. Save changes with the checkmark, then open Dashboard to verify the TLS fingerprint and enter a PC code or relay key.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceSecondary,
                 )
@@ -131,7 +131,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.LinkOff, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Forget Paired PCs")
+                    Text("Forget PCs and relays")
                 }
             }
         }
@@ -141,7 +141,7 @@ fun SettingsScreen(
             SettingsSection(title = "CLIPBOARD", icon = Icons.Rounded.ContentPaste) {
                 ToggleRow(
                     label = "Clipboard Sync",
-                    description = "Send what you copy to the PC, and put text copied on the PC onto this phone's clipboard",
+                    description = "Sync copied text and images with all connected devices. Automatic sync skips 64-digit hex values and relay key settings.",
                     checked = clipboardSync,
                     onCheckedChange = settings::setClipboardSyncEnabled,
                 )
@@ -211,7 +211,7 @@ fun SettingsScreen(
         item {
             SettingsSection(title = "STORAGE", icon = Icons.Rounded.Folder) {
                 Text(
-                    text = "Files from your PC are saved to",
+                    text = "Received files are saved to",
                     style = MaterialTheme.typography.labelLarge,
                     color = OnSurfaceSecondary,
                 )
@@ -288,8 +288,8 @@ fun SettingsScreen(
     if (showForgetDialog) {
         AlertDialog(
             onDismissRequest = { showForgetDialog = false },
-            title = { Text("Forget Paired PCs") },
-            text = { Text("This phone will need a PC's pairing code to connect to it again.") },
+            title = { Text("Forget PCs and relays") },
+            text = { Text("This phone will need the PC pairing code or relay key to reconnect.") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.forgetPairedPcs()
@@ -310,7 +310,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Reset Settings") },
-            text = { Text("Restore all settings to their defaults? Paired PCs are kept.") },
+            text = { Text("Restore default settings? Paired PCs and relays are kept.") },
             confirmButton = {
                 TextButton(onClick = {
                     settings.resetToDefaults()

@@ -54,6 +54,7 @@ class TransferViewModel @Inject constructor(
 
     /** Other phones on the same PC; files can go to them through the PC. */
     val otherDevices: StateFlow<List<PeerDevice>> = TcpConnectionService.otherDevices
+    val onRelay: StateFlow<Boolean> = TcpConnectionService.onRelay
 
     // ---- Actions ----
 

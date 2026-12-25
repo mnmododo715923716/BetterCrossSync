@@ -25,7 +25,7 @@ public class DevicePickerDialog : Window
     private DevicePickerDialog(IReadOnlyList<DevicePeer> devices, int fileCount)
     {
         _devices = devices;
-        Title = "Send to Phone";
+        Title = "Send to Device";
         Width = 380;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -48,7 +48,7 @@ public class DevicePickerDialog : Window
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x31, 0x32, 0x44)),
             MinHeight = 60
         };
-        _list.Items.Add("All connected phones");
+        _list.Items.Add("All connected devices");
         foreach (var device in devices)
         {
             _list.Items.Add(device.DisplayName);

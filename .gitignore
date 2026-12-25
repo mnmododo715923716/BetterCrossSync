@@ -32,6 +32,18 @@ android/.cxx/
 *.p12
 keystore.properties
 signing.properties
+relay-password.txt
+
+# Relay configuration, private TLS material and local builds
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/server/relay
+/server/state/
+/server/relay-linux-*.tar
+__pycache__/
 
 # ---- Build artifacts and OS clutter ----
 *.apk

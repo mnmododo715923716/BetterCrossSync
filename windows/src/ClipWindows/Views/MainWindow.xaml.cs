@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Forms;
 using ClipWindows.ViewModels;
@@ -45,7 +46,7 @@ public partial class MainWindow : Window
 
         var contextMenu = new ContextMenuStrip();
         var openItem = new ToolStripMenuItem("Open CrossSync", null, (s, e) => ShowWindow());
-        var sendFileItem = new ToolStripMenuItem("Send File to Phone...", null, (s, e) =>
+        var sendFileItem = new ToolStripMenuItem("Send File...", null, (s, e) =>
         {
             ShowWindow();
             if (DataContext is MainViewModel vm)
@@ -70,6 +71,21 @@ public partial class MainWindow : Window
 
         _notifyIcon.ContextMenuStrip = contextMenu;
         _notifyIcon.DoubleClick += (s, e) => ShowWindow();
+    }
+
+    private void SignInToRelay(object sender, RoutedEventArgs e)
+    {
+        try { ViewModel.ConnectRelay(RelayKey.Password); }
+        catch (ArgumentException ex)
+        {
+            MessageBox.Show(this, ex.Message, "CrossSync Relay", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (CryptographicException)
+        {
+            MessageBox.Show(this, "Windows could not protect the credential for this account.", "CrossSync Relay",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally { RelayKey.Clear(); }
     }
 
     private static System.Drawing.Icon LoadAppIcon()

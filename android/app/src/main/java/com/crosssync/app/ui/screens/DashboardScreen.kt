@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -23,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.crosssync.app.protocol.PairingCredential
 import com.crosssync.app.protocol.TlsHelper
 import com.crosssync.app.service.DiscoveredDevice
 import com.crosssync.app.service.TcpConnectionService
@@ -56,13 +60,14 @@ fun DashboardScreen(
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
     val isDiscovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
 
-    // Ask for the pairing code whenever a PC needs it; "Not now" hides the dialog until the next prompt
+    // Only the fingerprint observed on the live TLS connection can be approved here.
     var pairingDismissed by remember(pairingFingerprint, lastError) { mutableStateOf(false) }
-    if (isServiceRunning && connectionState == TcpConnectionService.ConnectionState.PAIRING_REQUIRED && !pairingDismissed) {
+    val fingerprint = pairingFingerprint
+    if (fingerprint != null && isServiceRunning && connectionState == TcpConnectionService.ConnectionState.PAIRING_REQUIRED && !pairingDismissed) {
         PairingDialog(
-            fingerprint = pairingFingerprint,
+            fingerprint = fingerprint,
             error = lastError,
-            onSubmit = viewModel::submitPairingCode,
+            onSubmit = viewModel::submitPairing,
             onDismiss = { pairingDismissed = true },
         )
     }
@@ -123,7 +128,7 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isA11yActive) "Copies in any app are sent to PC automatically" else "Enable CrossSync in Accessibility Settings for automatic sync",
+                                text = if (isA11yActive) "Copies are shared with connected devices" else "Enable CrossSync in Accessibility Settings for automatic sync",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OnSurfaceSecondary
                             )
@@ -296,8 +301,8 @@ private fun ConnectionHeroCard(
                 !isRunning -> "Stopped"
                 state == TcpConnectionService.ConnectionState.CONNECTED -> "Connected · Encrypted"
                 state == TcpConnectionService.ConnectionState.CONNECTING -> "Connecting…"
-                state == TcpConnectionService.ConnectionState.PAIRING_REQUIRED -> "Pairing needed"
-                else -> "No PC set — add its IP in Settings or Scan"
+                state == TcpConnectionService.ConnectionState.PAIRING_REQUIRED -> "Sign-in required"
+                else -> "Add a host in Settings or scan for a PC"
             }
             val statusColor = when {
                 !isRunning -> StatusDisconnected
@@ -310,7 +315,7 @@ private fun ConnectionHeroCard(
             if (connectedIp != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (connectedName != null) "PC: $connectedName ($connectedIp)" else "PC: $connectedIp",
+                    text = if (connectedName != null) "$connectedName ($connectedIp)" else connectedIp,
                     style = MaterialTheme.typography.bodySmall,
                     color = OnSurfaceSecondary,
                 )
@@ -330,7 +335,7 @@ private fun ConnectionHeroCard(
                 OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Enter Pairing Code")
+                    Text("Sign in or pair")
                 }
             }
 
@@ -367,35 +372,41 @@ private fun ConnectionHeroCard(
 
 @Composable
 private fun PairingDialog(
-    fingerprint: String?,
+    fingerprint: String,
     error: String?,
-    onSubmit: (String) -> Unit,
+    onSubmit: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var code by remember { mutableStateOf("") }
+    var relay by remember(fingerprint, error) { mutableStateOf(error?.contains("Relay") == true) }
+    var verified by remember(fingerprint, relay) { mutableStateOf(false) }
+    // Deliberately not rememberSaveable. Never put the login key in a Bundle.
+    var code by remember(fingerprint, relay) { mutableStateOf("") }
+    val valid = if (relay) PairingCredential.isKey(code) else PairingCredential.isCode(code)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pair with PC") },
+        title = { Text(if (relay) "Sign in to relay" else "Pair with PC") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !relay, onClick = { relay = false }, label = { Text("PC code") })
+                    FilterChip(selected = relay, onClick = { relay = true }, label = { Text("Relay key") })
+                }
                 Text(
-                    "Enter the 6-digit code shown in CrossSync on your PC (Settings → Pairing, or the bottom bar).",
-                    style = MaterialTheme.typography.bodyMedium,
+                    if (relay) "Compare the full SHA-256 fingerprint with the Docker logs. Only sign in to a trusted relay. Clipboard content goes to all online devices."
+                    else "Compare this fingerprint with Settings → Pairing on the PC, then enter its six-digit code.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                if (fingerprint != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Check this matches the PC fingerprint shown there:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceSecondary,
-                    )
-                    Text(
-                        TlsHelper.formatFingerprint(fingerprint),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = OnSurfacePrimary,
-                    )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    TlsHelper.formatFingerprint(fingerprint, relay),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = OnSurfacePrimary,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = verified, onCheckedChange = { verified = it })
+                    Text("The fingerprint matches", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
@@ -404,16 +415,25 @@ private fun PairingDialog(
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
-                    label = { Text("Pairing code") },
+                    onValueChange = { input -> code = input.trim() },
+                    label = { Text(if (relay) "CROSSSYNC_LOGIN_KEY" else "Pairing code") },
+                    supportingText = { if (relay) Text("64 hex characters from .env") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (relay) KeyboardType.Password else KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSubmit(code) }, enabled = code.length == 6) { Text("Pair") }
+            TextButton(
+                onClick = {
+                    onSubmit(code, fingerprint)
+                    code = ""
+                    verified = false
+                },
+                enabled = verified && valid,
+            ) { Text(if (relay) "Sign in" else "Pair") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Not now") }

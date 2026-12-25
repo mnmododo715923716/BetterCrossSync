@@ -48,6 +48,16 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
+        // Sign the resulting APK separately with apksigner. Neither upstream signing
+        // configuration nor a debug key is used for this independently installable app.
+        create("relay") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".relay"
+            isDebuggable = false
+            isMinifyEnabled = false
+            signingConfig = null
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -72,6 +82,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

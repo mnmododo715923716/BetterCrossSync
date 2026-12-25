@@ -47,14 +47,14 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
- * Core foreground service managing the TLS connection to the Windows PC.
+ * Core foreground service managing the TLS connection to a Windows PC or relay.
  *
  * Mirrors [NetworkServerService.cs] on Windows.
  *
  * Responsibilities:
  * - One connection loop: connect → TLS → authenticated handshake → read until the connection
  *   dies → back off → reconnect. Restarted when the peer address changes or the network returns.
- * - Pairing: a token per PC certificate fingerprint; unknown PCs need the code shown on the PC.
+ * - Pairing: a token per certificate fingerprint, issued by a PC or derived from a relay key.
  * - Read incoming frames; send clipboard text and files (one frame at a time, so clipboard
  *   and pongs interleave with file chunks).
  * - Watch the local clipboard (works on Android 9 and below, or while the app is focused;
@@ -230,6 +230,9 @@ class TcpConnectionService : LifecycleService() {
         _connectionState.value = ConnectionState.DISCONNECTED
         _connectedPeerIp.value = null
         _connectedPeerName.value = null
+        _onRelay.value = false
+        _pairingFingerprint.value = null
+        settingsRepository.pendingPairing = null
         _otherDevices.value = emptyList()
         _isRunning.value = false
         super.onDestroy()
@@ -238,9 +241,9 @@ class TcpConnectionService : LifecycleService() {
     private fun updateServiceNotification(state: ConnectionState, peerName: String?) {
         val text = when (state) {
             ConnectionState.CONNECTED -> "Connected to ${peerName ?: "PC"}"
-            ConnectionState.CONNECTING -> "Connecting to PC…"
-            ConnectionState.PAIRING_REQUIRED -> "Open CrossSync to pair with your PC"
-            ConnectionState.DISCONNECTED -> "Set your PC's address in CrossSync"
+            ConnectionState.CONNECTING -> "Connecting…"
+            ConnectionState.PAIRING_REQUIRED -> "Open CrossSync to sign in or pair"
+            ConnectionState.DISCONNECTED -> "Set the PC or relay address in CrossSync"
         }
         // Android 13+: posting needs POST_NOTIFICATIONS (the service still runs without it)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -274,9 +277,21 @@ class TcpConnectionService : LifecycleService() {
     /** Must be called on the main thread. */
     private fun restartConnectionLoop() {
         val gen = ++generation
-        connectionJob?.cancel()
+        val previous = connectionJob
+        previous?.cancel()
         closeSocket() // unblocks a connect/read stuck in the previous loop
-        connectionJob = lifecycleScope.launch(Dispatchers.IO) { connectionLoop(gen) }
+        output = null
+        _connectedPeerIp.value = null
+        _connectedPeerName.value = null
+        _otherDevices.value = emptyList()
+        _pairingFingerprint.value = null
+        _onRelay.value = false
+        _lastError.value = null
+        _connectionState.value = ConnectionState.CONNECTING
+        connectionJob = lifecycleScope.launch(Dispatchers.IO) {
+            previous?.join() // complete stream cleanup before publishing a new session
+            connectionLoop(gen)
+        }
     }
 
     private fun closeSocket() {
@@ -302,9 +317,10 @@ class TcpConnectionService : LifecycleService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (gen != generation) return
                 Log.w(TAG, "Connection to $ip failed: ${e.message}")
-                if (e is java.net.ConnectException || e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException) {
-                    _lastError.value = "Can't reach the PC at $ip. Check CrossSync is running there and both are on the same network."
+                if (e is IOException) {
+                    _lastError.value = "Can't connect to $ip. Check the address, port and TLS service."
                 }
                 SessionOutcome.FAILED
             }
@@ -348,7 +364,8 @@ class TcpConnectionService : LifecycleService() {
             val input = BufferedInputStream(ssl.inputStream, 64 * 1024)
             val out = BufferedOutputStream(ssl.outputStream, ProtocolConstants.CHUNK_SIZE + ProtocolConstants.HEADER_SIZE)
 
-            if (!authenticate(input, out, fingerprint)) return SessionOutcome.PAIRING_REQUIRED
+            if (!authenticate(input, out, fingerprint, gen)) return SessionOutcome.PAIRING_REQUIRED
+            if (gen != generation) return SessionOutcome.FAILED
 
             ssl.soTimeout = ProtocolConstants.READ_TIMEOUT_MS
             output = out
@@ -367,20 +384,26 @@ class TcpConnectionService : LifecycleService() {
             if (gen == generation) {
                 _connectedPeerIp.value = null
                 _connectedPeerName.value = null
+                _onRelay.value = false
                 _otherDevices.value = emptyList()
             }
         }
     }
 
-    /**
-     * Sends the handshake: the token issued by this PC (matched by certificate fingerprint),
-     * or the pairing code the user typed. Returns false if the user needs to (re)pair.
-     */
-    private fun authenticate(input: InputStream, out: OutputStream, fingerprint: String): Boolean {
-        val token = settingsRepository.tokenFor(fingerprint)
-        val code = if (token == null) settingsRepository.pendingPairingCode.value else null
+    /** No identifying data leaves the phone until a credential matches the presented certificate. */
+    private fun authenticate(input: InputStream, out: OutputStream, fingerprint: String, gen: Int): Boolean {
+        val pending = settingsRepository.pendingPairing
+        if (pending != null && !pending.matches(fingerprint)) {
+            settingsRepository.pendingPairing = null
+            _pairingFingerprint.value = fingerprint
+            _lastError.value = "The TLS fingerprint changed. Verify the server again before signing in."
+            return false
+        }
+        val token = if (pending == null) settingsRepository.tokenFor(fingerprint) else pending.relayToken
+        val code = pending?.pairingCode
         if (token == null && code.isNullOrBlank()) {
             _pairingFingerprint.value = fingerprint
+            _lastError.value = null
             return false
         }
 
@@ -398,7 +421,12 @@ class TcpConnectionService : LifecycleService() {
             throw ProtocolException("Expected handshake reply, got ${header.type}")
         }
         val response = JSONObject(String(input.readExactBytes(header.payloadLength.toInt()), StandardCharsets.UTF_8))
-        settingsRepository.clearPendingPairingCode()
+        if (gen != generation || settingsRepository.pendingPairing !== pending) return false
+        if (response.optString("reason") == "server_full") {
+            _lastError.value = "Relay is full. Retrying automatically."
+            throw ProtocolException("Relay is full")
+        }
+        settingsRepository.pendingPairing = null
 
         if (!response.optBoolean("accepted", false)) {
             val reason = response.optString("reason")
@@ -409,6 +437,7 @@ class TcpConnectionService : LifecycleService() {
             if (token != null) settingsRepository.removeToken(fingerprint) // the PC removed this phone
             _pairingFingerprint.value = fingerprint
             _lastError.value = when {
+                reason == "invalid_token" -> "Relay login rejected. Check CROSSSYNC_LOGIN_KEY in .env."
                 reason == "bad_code" -> "Wrong pairing code. Check the code shown on the PC."
                 token != null -> "The PC no longer recognizes this phone. Enter the pairing code shown on the PC."
                 else -> null
@@ -416,10 +445,22 @@ class TcpConnectionService : LifecycleService() {
             return false
         }
 
-        response.optString("token").takeIf { it.isNotEmpty() }?.let { settingsRepository.saveToken(fingerprint, it) }
+        val relay = response.optBoolean("relay", false)
+        val newToken: String?
+        if (relay) {
+            if (token == null || response.optInt("version") != ProtocolConstants.PROTOCOL_VERSION) {
+                throw ProtocolException("Invalid relay login reply")
+            }
+            newToken = pending?.relayToken
+        } else {
+            if (pending?.relayToken != null) throw ProtocolException("Expected a relay login reply")
+            newToken = response.optString("token").takeIf { it.isNotEmpty() }
+        }
+        val saved = newToken == null || settingsRepository.saveToken(fingerprint, newToken)
+        _onRelay.value = relay
         _connectedPeerName.value = response.optString("name").ifBlank { null }
         _pairingFingerprint.value = null
-        _lastError.value = null
+        _lastError.value = if (saved) null else "Android Keystore unavailable. Sign in again on reconnect."
         return true
     }
 
@@ -790,7 +831,14 @@ class TcpConnectionService : LifecycleService() {
 
                 val target = awaitOutput()
                 if (target == null) {
-                    transferRepository.markFailed(transferId, "PC not connected")
+                    transferRepository.markFailed(transferId, "Not connected")
+                    notifyTransfer(transferId, file.name, false)
+                    return@withLock
+                }
+                // A route-less LAN send must never turn into a relay broadcast after reconnection.
+                if (_onRelay.value && (route.toPc || route.toDevices.isEmpty() ||
+                        !route.toDevices.all { id -> _otherDevices.value.any { it.id == id } })) {
+                    transferRepository.markFailed(transferId, "Select online relay recipients and try again")
                     notifyTransfer(transferId, file.name, false)
                     return@withLock
                 }
@@ -931,6 +979,9 @@ class TcpConnectionService : LifecycleService() {
 
         private val _connectedPeerName = MutableStateFlow<String?>(null)
         val connectedPeerName: StateFlow<String?> = _connectedPeerName.asStateFlow()
+
+        private val _onRelay = MutableStateFlow(false)
+        val onRelay: StateFlow<Boolean> = _onRelay.asStateFlow()
 
         /** Fingerprint of the PC waiting to be paired, for the user to compare with the PC's screen. */
         private val _pairingFingerprint = MutableStateFlow<String?>(null)

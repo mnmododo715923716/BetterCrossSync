@@ -90,7 +90,7 @@ fun ClipboardScreen(
                         value = textToSend,
                         onValueChange = { textToSend = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Type or paste text to send to PC...", style = MaterialTheme.typography.bodySmall) },
+                        placeholder = { Text("Send text to all connected devices…", style = MaterialTheme.typography.bodySmall) },
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         shape = RoundedCornerShape(12.dp)
@@ -105,7 +105,7 @@ fun ClipboardScreen(
                         },
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = CrossSyncCyan)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send to PC", tint = BackgroundDeep)
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send to all connected devices", tint = BackgroundDeep)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -135,7 +135,7 @@ fun ClipboardScreen(
                                 color = CrossSyncCyan
                             )
                             Text(
-                                text = "Copies in any app are sent to PC automatically",
+                                text = "Copies are shared with connected devices",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OnSurfaceSecondary
                             )
@@ -173,7 +173,7 @@ fun ClipboardScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Copy text on your PC to see it appear here",
+                        "Copy text on another connected device to see it here",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -262,7 +262,7 @@ private fun ClipboardItemCard(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = if (item.source == ClipboardSource.PC) "From PC" else "From Android",
+                text = if (item.source == ClipboardSource.PC) "Received" else "From Android",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (item.source == ClipboardSource.PC) CrossSyncCyan else CrossSyncViolet,
             )
