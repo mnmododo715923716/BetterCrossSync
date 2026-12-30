@@ -44,6 +44,9 @@ relay-password.txt
 /server/state/
 /server/relay-linux-*.tar
 __pycache__/
+/linux/bettercrosssync
+/linux/*.test
+/linux/*.tar.gz
 
 # ---- Build artifacts and OS clutter ----
 *.apk

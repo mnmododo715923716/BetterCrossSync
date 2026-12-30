@@ -5,7 +5,9 @@
 
 Copy a screenshot on Windows and paste it on Android. Share a file from your phone with a specific PC, or send it to another phone while your PC is off.
 
-BetterCrossSync is a fork of [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Baviskar/CrossSync). It keeps the original LAN pairing flow and adds a **self-hosted Docker relay** for devices on different networks.
+BetterCrossSync is a fork of [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Baviskar/CrossSync). It keeps the original Windows and Android LAN pairing flow and adds a **self-hosted Docker relay** for Linux, Windows and Android.
+
+[Download the clients and Docker server](https://github.com/mnmododo715923716/BetterCrossSync/releases/latest) · [Linux desktop and command line](linux/README.md)
 
 | | Direct LAN | Self-hosted relay |
 |---|---|---|
@@ -18,7 +20,7 @@ Both modes sync text and images. **Clipboard updates go to every other connected
 
 ## Start a relay
 
-Use Docker with Linux containers, Docker Compose with support for `--wait` and environment-backed secrets, and Python 3.9+. Build both clients from [this fork](#build-the-clients) for relay login. The original CrossSync clients only support LAN pairing.
+Use Docker with Linux containers, Docker Compose with support for `--wait` and environment-backed secrets, and Python 3.9+. For relay login, use the clients from this fork's [releases](https://github.com/mnmododo715923716/BetterCrossSync/releases/latest) or [build them locally](#build-the-clients). The original CrossSync clients only support LAN pairing.
 
 ```sh
 git clone https://github.com/mnmododo715923716/BetterCrossSync.git
@@ -44,6 +46,8 @@ Get the full SHA-256 fingerprint from a trusted server terminal. Run this in `se
 docker compose exec -T relay /relay fingerprint
 ```
 
+**Linux** — Extract the `amd64` (x86-64) or `arm64` (AArch64) archive. In the extracted folder run `./bettercrosssync-gui.py` with Python 3 and Tk. Enter the address, fingerprint and key, then select **Sign in** and **Start sync**. Clipboard sync needs `wl-clipboard` on Wayland or `xclip` on X11. The [standalone CLI](linux/README.md) works without a desktop in files-only mode. Linux uses the relay only.
+
 **Windows** — Open **Relay**, enter the host, port, full fingerprint and login key, then select **Sign in to relay**. Windows stops listening for LAN connections when you switch modes.
 
 **Android** — The key field appears on the dashboard after the phone reaches the server.
@@ -66,7 +70,7 @@ On Android 10 and later, automatic background copy detection uses the app's opti
 
 - **Trust the relay operator.** TLS 1.2 or 1.3 protects each connection. The relay decrypts content in memory to forward it, so this is not end-to-end encryption. The server stores its TLS identity in the `identity` volume and does not save files or clipboard history. Clients may keep local history.
 - **One relay is one trust group.** Up to 12 devices can connect. Anyone with the shared key can join. Pause automatic sync before copying sensitive data. The clients skip standalone 64-digit hex strings and login-key settings, but cannot recognize every secret.
-- **Credentials stay scoped to a device.** The client uses HMAC-SHA256 with the key, certificate fingerprint and device UUID to derive a reusable login token. Windows protects it with DPAPI and Android uses Keystore-backed encryption. Keep `.env`, signing keys and the identity volume private.
+- **Credentials stay scoped to a device.** The client uses HMAC-SHA256 with the key, certificate fingerprint and device UUID to derive a reusable login token. Windows protects it with DPAPI and Android uses Keystore-backed encryption. Linux stores the token unencrypted in an owner-only file (mode `0600`). Keep the profile, `.env`, signing keys and the identity volume private.
 
 If a device is lost, rotate the key in `server/` and sign in again on every device. Keep the identity volume to preserve the fingerprint.
 
@@ -77,7 +81,15 @@ docker compose up -d --force-recreate --wait
 
 ## Build the clients
 
-Run each example from the repository root. The installed apps retain their CrossSync names.
+Run each example from the repository root.
+
+**Linux** · Go 1.26 or later. Keep the executable next to `bettercrosssync-gui.py` to use the desktop interface.
+
+```sh
+cd linux
+go test ./...
+CGO_ENABLED=0 go build -trimpath -o bettercrosssync .
+```
 
 **Windows x64** · .NET 9 SDK on Windows. The self-contained executable is `publish/windows/CrossSync.exe`.
 

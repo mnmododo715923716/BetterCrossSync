@@ -1,8 +1,8 @@
 # CrossSync 自建中继部署指南
 
-手机和电脑都主动连接服务器。只要能访问同一个 TCP 端口，就可以跨网络同步，Windows 电脑也可以关机。仍可切回原版局域网配对。
+手机和电脑都主动连接服务器。只要能访问同一个 TCP 端口，就可以跨网络同步，Windows 电脑也可以关机。Windows 和 Android 仍可切回原版局域网配对。
 
-本版基于 [Sanket-Baviskar/CrossSync · 4902a1d](https://github.com/Sanket-Baviskar/CrossSync/tree/4902a1d9c660732a5ce10d072331d4b33bce3241) 修改。请使用配套的 Windows 和 Android 客户端，原版发行包缺少中继登录功能。
+本版基于 [Sanket-Baviskar/CrossSync · 4902a1d](https://github.com/Sanket-Baviskar/CrossSync/tree/4902a1d9c660732a5ce10d072331d4b33bce3241) 修改。请下载[配套的 Linux、Windows 或 Android 客户端](https://github.com/mnmododo715923716/BetterCrossSync/releases/latest)，原版发行包缺少中继登录功能。
 
 ## 1. 在服务器启动
 
@@ -42,6 +42,7 @@ docker compose exec -T relay /relay fingerprint
 
 **先从可信的服务器终端取得证书指纹。** 指纹可以公开，登录密钥必须保密。两者都是 64 位十六进制，切勿混填。请通过可信渠道将密钥传给自己的设备，不要发送整份配置或带密钥的截图。
 
+- **Linux**　根据 `uname -m` 选择 `amd64`（x86_64）或 `arm64`（aarch64）压缩包。解压后在目录里执行 `./bettercrosssync-gui.py`。填写 `地址:端口`、设备名、完整指纹和登录密钥，点击 **登录** 和 **启动同步**。图形界面需要 Python 3 和 Tk，剪贴板同步在 Wayland 下需要 `wl-clipboard`，在 X11 下需要 `xclip`。无桌面时可按包内 `README.md` 使用命令行传文件。
 - **Windows x64**　启动配套 EXE，在 **Relay** 页填写服务器 IP 或域名、端口、完整证书指纹和登录密钥，点击 **Sign in to relay**。首次连接会停止原局域网监听。切回时选择 **Forget token and use LAN**。
 - **Android 8.0+**　打开 **CrossSync Relay**，在 **Settings** 中填写 **Hostname or IP** 和 **Port**，点对勾保存。返回 **Dashboard**，启动同步，选择 **Sign in or pair → Relay key**。逐组核对完整指纹，确认匹配后输入密钥并点 **Sign in**。域名不要带 `https://`、端口或路径。
 - 两台设备在线后，先复制一行无敏感信息的文字，再定向发送一个小文件。检查接收端的记录及文件内容。两端均支持自动重连。Android 后台自动读取剪贴板仍取决于原应用的无障碍与后台运行授权。
@@ -52,7 +53,7 @@ Android 包名为 `com.crosssync.app.relay`。如同时保留上游客户端，�
 
 - 一个中继实例对应一组互相信任的设备，最多 12 台同时在线。任何持有主密钥的人都能加入并接收后续剪贴板广播。不同人员或不同信任范围请拆分实例、端口、卷和密钥。
 - 客户端与中继使用 TLS 1.2 或 1.3。中继解密后在内存中转发，可以接触明文。请只在自己信任的服务器上运行。需要对中继运营者隐藏内容的场景需要另行实现端到端加密。
-- 登录时用 HMAC-SHA256 将主密钥、完整证书指纹和设备 UUID 绑定，网络上传输派生的设备令牌。Windows 用当前用户的 DPAPI 保护令牌，Android 使用 Keystore 和 AES-GCM。设备令牌可以重复登录，应按凭据保护。
+- 登录时用 HMAC-SHA256 将主密钥、完整证书指纹和设备 UUID 绑定，网络上传输派生的设备令牌。Windows 用当前用户的 DPAPI 保护令牌，Android 使用 Keystore 和 AES-GCM。Linux 在权限为 `0600` 的用户配置文件里明文保存令牌。设备令牌可以重复登录，应按凭据保护。
 - Compose 从 `.env` 读取登录密钥并单独提供给中继。镜像不包含登录密钥和私钥。服务器的 Docker 管理员仍可读取它们。勿分享 `.env`、调试环境转储、私钥或提交运行中的容器。
 - 中继仅将 TLS 身份文件保存到命名卷 `identity`，文件为 `/state/identity.pem`。首次运行签发五年期自签证书。不要删除卷或执行 `docker compose down -v`。迁移时安全备份该卷及 `.env`。指纹意外变化时先暂停登录并核实服务器。更换证书后需重新核对指纹和登录。
 - 剪贴板文字和图片会发给所有其他在线设备。自动同步会跳过整段 64 位十六进制文本及登录密钥配置行，普通 SHA-256 摘要也可能被跳过。其他密码或嵌在长文本中的密钥仍可能同步，复制敏感信息前请暂停同步。

@@ -5,7 +5,9 @@
 
 在 Windows 上截图，直接粘贴到 Android 手机上。用手机分享文件时，可以只发给指定电脑。即使电脑关机，两台手机也能通过自建中继互传文件。
 
-BetterCrossSync 是 [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Baviskar/CrossSync) 的一个分支，保留了原版的局域网配对方式，并加入 **Docker 自建中继**，让不同网络下的设备也能同步。
+BetterCrossSync 是 [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Baviskar/CrossSync) 的一个分支，保留了 Windows 与 Android 的局域网配对方式，并加入 **Docker 自建中继**，让 Linux、Windows 和 Android 可以跨网络同步。
+
+[下载客户端和 Docker 服务端](https://github.com/mnmododo715923716/BetterCrossSync/releases/latest) · [Linux 图形界面和命令行指南](linux/README.md)
 
 | | 局域网直连 | 自建中继 |
 |---|---|---|
@@ -18,7 +20,7 @@ BetterCrossSync 是 [Sanket-Baviskar/CrossSync](https://github.com/Sanket-Bavisk
 
 ## 启动自建中继
 
-准备好 Linux 容器模式的 Docker、支持 `--wait` 和环境变量来源 secrets 的 Docker Compose，以及 Python 3.9 或更高版本。使用中继时，请[从本仓库构建客户端](#构建客户端)。上游原版客户端只支持局域网配对。
+准备好 Linux 容器模式的 Docker、支持 `--wait` 和环境变量来源 secrets 的 Docker Compose，以及 Python 3.9 或更高版本。使用中继时，请[下载本分支的客户端](https://github.com/mnmododo715923716/BetterCrossSync/releases/latest)或[从源码构建](#构建客户端)。上游原版客户端只支持局域网配对。
 
 ```sh
 git clone https://github.com/mnmododo715923716/BetterCrossSync.git
@@ -44,6 +46,8 @@ Windows 上可用 `python deploy.py`。脚本会保留已有的 `server/.env`，
 docker compose exec -T relay /relay fingerprint
 ```
 
+**Linux**　普通 Intel 或 AMD 电脑下载 `amd64` 包，64 位 ARM 设备下载 `arm64` 包。解压后在目录里运行 `./bettercrosssync-gui.py`，填写地址、指纹和密钥，点击 **登录**，再点 **启动同步**。图形界面需要 Python 3 和 Tk。剪贴板同步在 Wayland 下需要 `wl-clipboard`，在 X11 下需要 `xclip`。无桌面环境也能用[命令行](linux/README.md)传文件。Linux 目前仅支持中继模式。
+
 **Windows**　进入 **Relay** 页，填写服务器地址、端口、完整证书指纹和登录密钥，点击 **Sign in to relay**。切换到中继后，Windows 会停止监听局域网连接。
 
 **Android**　手机连上中继后，密钥输入框会出现在首页的登录弹窗中。
@@ -66,7 +70,7 @@ Android 10 及以上版本可通过应用的无障碍服务检测后台复制操
 
 - **请使用可信的中继服务器。** 设备和中继之间使用 TLS 1.2 或 1.3。中继在内存中解密并转发内容，能接触明文，因此不具备端到端加密能力。服务端只在 `identity` 卷中保存 TLS 身份文件，不保存剪贴板历史或传输的文件。客户端可能保留本地历史。
 - **同一个中继里的设备彼此共享剪贴板。** 每个实例最多允许 12 台设备同时在线，持有密钥的人都能加入。自动同步会跳过单独的 64 位十六进制字符串和登录密钥配置行，但无法识别所有敏感信息。复制密码等内容前建议暂停同步。
-- **设备令牌与证书和设备绑定。** 客户端根据登录密钥、证书指纹和设备 UUID，通过 HMAC-SHA256 生成可重复登录的令牌。Windows 使用 DPAPI 保护令牌，Android 使用 Keystore 加密保存。请勿公开 `.env`、签名私钥或中继身份卷。
+- **设备令牌与证书和设备绑定。** 客户端根据登录密钥、证书指纹和设备 UUID，通过 HMAC-SHA256 生成可重复登录的令牌。Windows 使用 DPAPI 保护令牌，Android 使用 Keystore 加密保存。Linux 将令牌明文存放在仅当前用户可读写的文件中（权限 `0600`）。请勿公开登录配置、`.env`、签名私钥或中继身份卷。
 
 设备丢失或密钥泄露时，在 `server/` 目录执行以下命令。重建容器后，所有设备都要用新密钥重新登录。保留身份卷就能沿用原证书指纹。
 
@@ -77,7 +81,15 @@ docker compose up -d --force-recreate --wait
 
 ## 构建客户端
 
-以下两组命令分别从仓库根目录运行。安装后的应用沿用 CrossSync 系列名称。
+各组命令分别从仓库根目录运行。
+
+**Linux**　需要 Go 1.26 或更高版本。使用图形界面时，让生成的程序和 `bettercrosssync-gui.py` 保持在同一目录。
+
+```sh
+cd linux
+go test ./...
+CGO_ENABLED=0 go build -trimpath -o bettercrosssync .
+```
 
 **Windows x64**　需要 Windows 和 .NET 9 SDK。生成的独立运行程序位于 `publish/windows/CrossSync.exe`。
 
